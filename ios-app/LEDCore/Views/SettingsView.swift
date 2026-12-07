@@ -39,7 +39,7 @@ struct SettingsView: View {
                         Text("Créez, modifiez et partagez les protocoles de vos LED. Tout reste sur l'iPhone.")
                     }
                     Section {
-                        ShortcutsLink()
+                        ShortcutsLink().frame(maxWidth: .infinity)
                     } header: {
                         Text("Raccourcis et Siri")
                     } footer: {
