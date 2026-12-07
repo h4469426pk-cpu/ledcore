@@ -1,6 +1,7 @@
 /**
  * Ruban Geek Monkeys SKU 9250707 (app ZENGGE, contrôleur LEDnetWF V5).
  * Écrit d'après le format des trames documenté et capturé dans reference/bouvens-lednetwf-46cc/.
+ * ON/OFF, couleur, luminosité, blancs et fondu 7 couleurs confirmés sur deux rubans (produit 0x33) le 2026-12-07.
  *
  *   00 SEQ 80 00 | LEN (2 octets) | LEN+1 | 0B commande / 0A lecture | PAYLOAD | somme(PAYLOAD)
  *   LEN = taille du payload + 1 (checksum)
@@ -56,6 +57,13 @@ function lookPayload({ look, rgb, brightness }: DeviceState): number[] {
   }
 }
 
+/** Ce que l'écho d'une couleur ou d'un effet permet de reconnaître. La bougie n'a pas d'écho connu. */
+function echoKey(payload: number[]): string | null {
+  if (payload[0] === 0x31) return `rgb ${toHex(payload.slice(1, 4))}`;
+  return payload[0] === 0x38 ? `effect ${payload[1]}` : null;
+}
+const MAX_PENDING_ECHOES = 8;
+
 function encode(state: DeviceState, command: Command): Encoded {
   const send = (next: DeviceState, payload: number[], { read = false, coalesce = null as string | null } = {}) => ({
     state: { ...next, seq: (state.seq + 1) & 0xff },
@@ -64,12 +72,15 @@ function encode(state: DeviceState, command: Command): Encoded {
   // Couleur, effet et bougie rallument le ruban d'eux-mêmes.
   const show = (change: Partial<DeviceState>) => {
     const next = { ...state, ...change, power: true };
-    return send(next, lookPayload(next), { coalesce: 'look' });
+    const payload = lookPayload(next);
+    const key = echoKey(payload);
+    if (key) next.pendingEchoes = [...(state.pendingEchoes ?? []), key].slice(-MAX_PENDING_ECHOES);
+    return send(next, payload, { coalesce: 'look' });
   };
 
   switch (command.type) {
     case 'connect': // Aucun handshake requis : on lit seulement l'état réel.
-      return send({ ...state, power: null }, [0x81, 0x8a, 0x8b], { read: true });
+      return send({ ...state, power: null, pendingEchoes: [] }, [0x81, 0x8a, 0x8b], { read: true });
     case 'query':
       return send(state, [0x81, 0x8a, 0x8b], { read: true });
     case 'syncClock': {
@@ -117,6 +128,13 @@ function decode(state: DeviceState, bytes: number[]): DeviceState | null {
   const next: DeviceState = { ...state, power: p[2] === 0x23 ? true : p[2] === 0x24 ? false : state.power };
   const mode = p[3]!;
   const value = p[5]!;
+
+  // Écho d'un de nos envois : il peut arriver après une commande plus récente, qu'il ne doit pas écraser.
+  // Les échos suivent l'ordre d'envoi ; ceux qui précèdent ont été sautés.
+  const pending = state.pendingEchoes ?? [];
+  const echo = pending.indexOf(mode === 0x61 ? `rgb ${toHex(p.slice(6, 9))}` : `effect ${mode}`);
+  if (echo >= 0) return { ...next, pendingEchoes: pending.slice(echo + 1) };
+
   if (mode >= FIRST_EFFECT && mode <= LAST_EFFECT) {
     // Même effet : garder la vitesse choisie, l'aller-retour octet/pourcentage perd en précision.
     if (state.look.kind === 'effect' && state.look.id === mode) return next;

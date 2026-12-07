@@ -1,0 +1,56 @@
+import Foundation
+@testable import LEDCore
+
+func embeddedBundle() throws -> Data {
+    try Data(contentsOf: Bundle.main.url(forResource: "core", withExtension: "js")!)
+}
+
+func temporaryDirectory() -> URL { .temporaryDirectory.appending(path: UUID().uuidString) }
+
+func manifest(_ data: Data, builtAt: Int = 1) -> CoreManifest {
+    CoreManifest(sha256: BundleStore.sha256(data), size: data.count, builtAt: builtAt, apiVersion: 1, signature: "")
+}
+
+func temporaryDefaults() -> UserDefaults { UserDefaults(suiteName: UUID().uuidString)! }
+
+/// Attend qu'une condition devienne vraie, 3 s au plus.
+func eventually(_ condition: () -> Bool) async -> Bool {
+    for _ in 0..<300 {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
+}
+
+final class FakeTransport: BLETransport {
+    var onEvent: ((BLEEvent) -> Void)?
+    var services = [
+        // Relevé sur la barre et les rubans.
+        GATTCharacteristic(service: "FFF0", uuid: "FFF3", properties: ["read", "writeWithoutResponse"]),
+        GATTCharacteristic(service: "FFF0", uuid: "FFF4", properties: ["notify"]),
+        GATTCharacteristic(service: "FFFF", uuid: "FF01", properties: ["write", "writeWithoutResponse"]),
+        GATTCharacteristic(service: "FFFF", uuid: "FF02", properties: ["notify"]),
+    ]
+    var answersWrites = true
+    var acceptsConnections = true
+    private(set) var writes: [(id: UUID, hex: String, characteristic: String, withResponse: Bool)] = []
+    private(set) var connections: [UUID] = []
+    private(set) var disconnections: [UUID] = []
+
+    func start() { onEvent?(.availability(.ready)) }
+    func setScanning(_ scanning: Bool) {}
+    func connect(_ id: UUID) {
+        connections.append(id)
+        onEvent?(acceptsConnections ? .connected(id, services) : .disconnected(id, error: "refusé"))
+    }
+    func disconnect(_ id: UUID) {
+        disconnections.append(id)
+        onEvent?(.disconnected(id, error: nil))
+    }
+    func subscribe(_ id: UUID, characteristic: String) { onEvent?(.subscribed(id, error: nil)) }
+    func write(_ bytes: [UInt8], to id: UUID, characteristic: String, withResponse: Bool) {
+        writes.append((id, bytes.hex, characteristic, withResponse))
+        if answersWrites { onEvent?(.written(id, error: nil)) }
+    }
+    func hex(_ id: UUID) -> [String] { writes.filter { $0.id == id }.map(\.hex) }
+}

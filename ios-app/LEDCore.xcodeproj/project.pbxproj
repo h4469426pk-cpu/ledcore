@@ -1,0 +1,338 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		1EDC0E000000000000000032 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1EDC0E000000000000000007 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1EDC0E000000000000000030;
+			remoteInfo = LEDCore;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1EDC0E000000000000000005 /* LEDCore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LEDCore.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1EDC0E000000000000000006 /* LEDCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LEDCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1EDC0E000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		1EDC0E000000000000000002 /* LEDCore */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LEDCore;
+			sourceTree = "<group>";
+		};
+		1EDC0E000000000000000003 /* LEDCoreTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LEDCoreTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1EDC0E000000000000000011 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1EDC0E000000000000000021 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1EDC0E000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				1EDC0E000000000000000008 /* Info.plist */,
+				1EDC0E000000000000000002 /* LEDCore */,
+				1EDC0E000000000000000003 /* LEDCoreTests */,
+				1EDC0E000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		1EDC0E000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1EDC0E000000000000000005 /* LEDCore.app */,
+				1EDC0E000000000000000006 /* LEDCoreTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1EDC0E000000000000000030 /* LEDCore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1EDC0E000000000000000040 /* Build configuration list for PBXNativeTarget "LEDCore" */;
+			buildPhases = (
+				1EDC0E000000000000000010 /* Sources */,
+				1EDC0E000000000000000011 /* Frameworks */,
+				1EDC0E000000000000000012 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				1EDC0E000000000000000002 /* LEDCore */,
+			);
+			name = LEDCore;
+			productName = LEDCore;
+			productReference = 1EDC0E000000000000000005 /* LEDCore.app */;
+			productType = "com.apple.product-type.application";
+		};
+		1EDC0E000000000000000031 /* LEDCoreTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1EDC0E000000000000000041 /* Build configuration list for PBXNativeTarget "LEDCoreTests" */;
+			buildPhases = (
+				1EDC0E000000000000000020 /* Sources */,
+				1EDC0E000000000000000021 /* Frameworks */,
+				1EDC0E000000000000000022 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1EDC0E000000000000000033 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				1EDC0E000000000000000003 /* LEDCoreTests */,
+			);
+			name = LEDCoreTests;
+			productName = LEDCoreTests;
+			productReference = 1EDC0E000000000000000006 /* LEDCoreTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1EDC0E000000000000000007 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					1EDC0E000000000000000031 = {
+						TestTargetID = 1EDC0E000000000000000030;
+					};
+				};
+			};
+			buildConfigurationList = 1EDC0E000000000000000042 /* Build configuration list for PBXProject "LEDCore" */;
+			developmentRegion = fr;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				fr,
+				Base,
+			);
+			mainGroup = 1EDC0E000000000000000001;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 1EDC0E000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1EDC0E000000000000000030 /* LEDCore */,
+				1EDC0E000000000000000031 /* LEDCoreTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1EDC0E000000000000000012 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1EDC0E000000000000000022 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1EDC0E000000000000000010 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1EDC0E000000000000000020 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1EDC0E000000000000000033 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1EDC0E000000000000000030 /* LEDCore */;
+			targetProxy = 1EDC0E000000000000000032 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1EDC0E000000000000000050 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.ledcore.j89xfmxh;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		1EDC0E000000000000000051 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.ledcore.j89xfmxh;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		1EDC0E000000000000000052 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.ledcore.j89xfmxh.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LEDCore.app/LEDCore";
+			};
+			name = Debug;
+		};
+		1EDC0E000000000000000053 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.ledcore.j89xfmxh.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LEDCore.app/LEDCore";
+			};
+			name = Release;
+		};
+		1EDC0E000000000000000054 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		1EDC0E000000000000000055 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = iphoneos;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1EDC0E000000000000000040 /* Build configuration list for PBXNativeTarget "LEDCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1EDC0E000000000000000050 /* Debug */,
+				1EDC0E000000000000000051 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1EDC0E000000000000000041 /* Build configuration list for PBXNativeTarget "LEDCoreTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1EDC0E000000000000000052 /* Debug */,
+				1EDC0E000000000000000053 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1EDC0E000000000000000042 /* Build configuration list for PBXProject "LEDCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1EDC0E000000000000000054 /* Debug */,
+				1EDC0E000000000000000055 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 1EDC0E000000000000000007 /* Project object */;
+}

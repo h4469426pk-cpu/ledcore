@@ -2,7 +2,6 @@
 node_modules/
 xcuserdata/
 DerivedData/
-local-core-server/dist/
 # Code d'appairage et exports reçus de l'iPhone
 local-core-server/.ledcore/
 local-core-server/data/

@@ -111,7 +111,46 @@ test('l’écho de notre propre couleur atténuée ne change ni couleur ni lumin
   const payload = [0x81, 0x1d, 0x23, 0x61, 0xf0, 0x00, 0x32, 0x32, 0x80, 0, 0, 0, 0];
   const sum = payload.reduce((a, b) => a + b, 0) & 0xff;
   const decoded = driver.decode(state, notification(toHex([...payload, sum]).replaceAll(' ', '')))!;
-  assert.deepEqual(decoded, state);
+  assert.deepEqual(decoded, { ...state, power: true, pendingEchoes: [] });
+});
+
+// Réponses réelles d'un ruban, rapport du 2026-12-07.
+const COLD_WHITE = '8133236123' + '19F3F2FF000A00F052';
+const FADE7_FAST = '8133232523' + '03FF0000000A00F01B';
+const MAGENTA_OFF = '8133246123' + '01FE00FF000A000F73';
+
+test('un écho en retard n’écrase pas une commande plus récente', () => {
+  let { state } = send({ type: 'color', r: 0, g: 0, b: 255 });
+  state = driver.encode(state, { type: 'white', kelvin: 7000 }).state;
+  state = driver.encode(state, { type: 'effect', id: 0x25, speed: 95 }).state;
+  state = driver.decode(state, notification(COLD_WHITE))!;
+  assert.deepEqual(state.look, { kind: 'effect', id: 0x25, speed: 95 });
+  assert.deepEqual(state.rgb, { r: 0, g: 0, b: 255 });
+
+  // Même chose dans l'autre sens : effet, puis couleur.
+  state = driver.encode(state, { type: 'color', r: 255, g: 0, b: 0 }).state;
+  state = driver.decode(state, notification(FADE7_FAST))!;
+  assert.deepEqual(state.look, { kind: 'color' });
+  assert.deepEqual(state.rgb, { r: 255, g: 0, b: 0 });
+});
+
+test('un changement fait ailleurs (télécommande, app ZENGGE) est bien repris', () => {
+  let { state } = send({ type: 'white', kelvin: 7000 });
+  state = driver.decode(state, notification(COLD_WHITE))!;
+  assert.deepEqual(state.pendingEchoes, []);
+  state = driver.decode(state, notification(MAGENTA_OFF))!;
+  assert.equal(state.power, false);
+  assert.deepEqual(state.look, { kind: 'color' });
+  assert.deepEqual(state.rgb, { r: 254, g: 0, b: 255 });
+  state = driver.decode(state, notification(FADE7_FAST))!;
+  assert.equal(state.look.kind, 'effect');
+});
+
+test('un curseur ne fait pas grossir la liste des échos attendus', () => {
+  let state = initialState();
+  for (let value = 1; value <= 100; value++) state = driver.encode(state, { type: 'brightness', value }).state;
+  assert.equal(state.pendingEchoes!.length, 8);
+  assert.deepEqual(driver.encode(state, { type: 'connect', now: 0 }).state.pendingEchoes, []);
 });
 
 test('ignore une notification corrompue ou inconnue', () => {

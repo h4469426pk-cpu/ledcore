@@ -16,6 +16,8 @@ export interface DeviceState {
   /** Couleur choisie, avant application de la luminosité. */
   rgb: RGB;
   look: Look;
+  /** Apparences envoyées dont l'appareil n'a pas encore renvoyé l'écho, de la plus ancienne à la plus récente. */
+  pendingEchoes?: string[];
 }
 
 /** Vitesses et luminosités en pourcentage (1 à 100, 100 = le plus rapide / le plus fort). `now` en ms epoch. */
@@ -40,7 +42,7 @@ export interface Write {
    * La remplacer sur place inverserait l'ordre par rapport à un effet envoyé entre-temps.
    */
   coalesce: string | null;
-  /** false = trame déduite de modèles voisins, jamais confirmée sur ce type d'appareil. */
+  /** false = trame pas encore confirmée sur ce type d'appareil. */
   verified: boolean;
 }
 

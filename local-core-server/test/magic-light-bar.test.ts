@@ -32,16 +32,23 @@ for (const [name, command, expected] of [
   ['OFF', { type: 'power', on: false }, ['7e 04 04 00 00 00 ff 00 ef']],
   ['couleur', { type: 'color', r: 255, g: 128, b: 1 }, ['7e 00 05 03 ff 80 01 00 ef']],
   ['luminosité', { type: 'brightness', value: 50 }, ['7e 04 01 32 01 ff ff 00 ef']],
-  ['blanc chaud', { type: 'white', kelvin: 1800 }, ['7e 06 05 02 64 00 ff 08 ef']],
-  ['blanc froid', { type: 'white', kelvin: 7000 }, ['7e 06 05 02 00 64 ff 08 ef']],
   ['effet, vitesse et luminosité', { type: 'effect', id: 0x10, speed: 80, brightness: 20 },
     ['7e 05 03 10 06 ff ff 00 ef', '7e 04 02 50 ff ff ff 00 ef', '7e 04 01 14 01 ff ff 00 ef']],
 ] as [string, Command, string[]][]) {
-  test(`${name} (trame MELK, à confirmer sur la barre)`, () => {
+  test(`${name} (confirmé sur la barre)`, () => {
     assert.deepEqual(hex(command), expected);
-    assert.equal(send(command).writes.at(-1)!.verified, false);
+    assert.ok(send(command).writes.every((w) => w.verified));
   });
 }
+
+test('blancs mélangés en RGB, teintes réglées sur la barre', () => {
+  assert.deepEqual(hex({ type: 'white', kelvin: 2000 }), ['7e 00 05 03 ff 89 0e 00 ef']);
+  assert.deepEqual(hex({ type: 'white', kelvin: 7000 }), ['7e 00 05 03 c3 e1 ff 00 ef']);
+  assert.equal(send({ type: 'white', kelvin: 2000 }).writes[0]!.verified, true);
+  assert.deepEqual(driver.info.unverifiedCommands, []);
+  const reds = [2000, 3000, 4000, 5000, 6000, 7000].map((kelvin) => send({ type: 'white', kelvin }).writes[0]!.bytes[4]!);
+  assert.deepEqual(reds, reds.toSorted((a, b) => b - a), 'le rouge ne remonte jamais en allant vers le froid');
+});
 
 test('rallume la barre avant une couleur si on la sait éteinte', () => {
   assert.deepEqual(hex({ type: 'color', r: 1, g: 2, b: 3 }, { power: false }), [original('cmdOn'), '7e 00 05 03 01 02 03 00 ef']);
@@ -52,7 +59,7 @@ test('commande non prise en charge : erreur explicite', () => {
 });
 
 test('reconnaissance : nom = certain, service FFF0 seul = à confirmer', () => {
-  assert.equal(driver.match({ name: 'MELK-OA10' })?.confidence, 'certain');
+  assert.equal(driver.match({ name: 'MELK-OC21   F2' })?.confidence, 'certain');
   assert.equal(driver.match({ serviceUUIDs: ['FFF0'] })?.confidence, 'possible');
   assert.equal(driver.match({ name: 'Casque', serviceUUIDs: ['180F'] }), null);
 });
