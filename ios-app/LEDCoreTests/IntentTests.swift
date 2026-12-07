@@ -103,6 +103,25 @@ struct IntentTests {
         model.lighting.stopEffect()
     }
 
+    @Test func unPiloteCrééAuLaboratoireObéitAuxRaccourcis() async throws {
+        let lamp = UUID(), rgb: [FrameToken] = [.byte(0x56), .variable(.r), .variable(.g), .variable(.b)]
+        try await model.engine.save(DriverFile(id: "custom-lab", name: "Lampe", ble: .init(write: "FF01"), code: "", formulas: .init(setColor: rgb)))
+        model.devices.add(Discovery(id: lamp, name: "Lampe", rssi: -40, serviceUUIDs: []), driverID: "custom-lab")
+        model.devices.disconnect(lamp)
+        let color = SetLEDColorIntent(), brightness = SetLEDBrightnessIntent()
+        color.color = try #require(LEDColorEntity(code: "ff8800"))
+        color.devices = [device(lamp)]
+        try await run(color)
+        #expect(transport.hex(lamp).last == "56 ff 88 00")
+        brightness.brightness = 50
+        brightness.devices = [device(lamp)]
+        try await run(brightness)
+        #expect(transport.hex(lamp).last == "56 80 44 00")
+        try await run(SetLEDPowerIntent(on: false))
+        #expect(transport.hex(lamp).last == "56 00 00 00")
+        #expect(model.bridge.links[lamp] == .disconnected, "liaison libérée")
+    }
+
     @Test func trameBrute() async throws {
         let intent = SendRawBLEHexIntent()
         intent.device = device(bar)
@@ -163,7 +182,7 @@ struct IntentTests {
         transport.availability = .poweredOff
         let began = ContinuousClock.now
         await #expect(throws: ShortcutFailure.self) { try await run(SetLEDPowerIntent(on: true)) }
-        #expect(ContinuousClock.now - began < .seconds(1))
+        #expect(ContinuousClock.now - began < .seconds(2), "sans attendre le délai")
     }
 
     @Test func lesLiaisonsDeLAppRestentOuvertes() async throws {

@@ -60,7 +60,8 @@ nonisolated final class CoreRuntime {
             "(function (kit) {\n\(driver.code)\n;return typeof driver === 'undefined' ? undefined : driver;\n})", withSourceURL: Self.driverURL
         )
         try Self.throwPending(context)
-        context.evaluateScript("(function (factory) { LEDCore.install(factory(LEDCore.kit)); })")?.call(withArguments: [factory as Any])
+        context.evaluateScript("(function (factory, formulas) { LEDCore.install(factory(LEDCore.kit), JSON.parse(formulas)); })")?
+            .call(withArguments: [factory as Any, String(decoding: try JSONEncoder().encode(driver.formulas), as: UTF8.self)])
         try Self.throwPending(context)
     }
 

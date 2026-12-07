@@ -68,6 +68,24 @@ struct DriverEditorView: View {
                     } footer: {
                         Text("Seule l'écriture est obligatoire. Auto : avec réponse si l'appareil le permet. Intervalle : pause entre deux trames, de 5 à 2000 ms.")
                     }
+                    if let formulas = file.formulas {
+                        Section {
+                            ForEach(formulas.functions) { function in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(function.label).font(.subheadline)
+                                    Text(formulas[function]?.text ?? "").font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                                }
+                            }
+                            .onDelete { offsets in
+                                for index in offsets { file.formulas?[formulas.functions[index]] = nil }
+                                if file.formulas?.functions.isEmpty == true { file.formulas = nil }
+                            }
+                        } header: {
+                            Text("Trames du Laboratoire")
+                        } footer: {
+                            Text("Elles passent avant les fonctions du code. Balayez pour en retirer une.")
+                        }
+                    }
                     Section {
                         NavigationLink { CodePage(code: $file.code) } label: {
                             LabeledContent { Text("\(file.code.split(separator: "\n", omittingEmptySubsequences: false).count) lignes") } label: { Label("Code JavaScript", systemImage: "curlybraces") }

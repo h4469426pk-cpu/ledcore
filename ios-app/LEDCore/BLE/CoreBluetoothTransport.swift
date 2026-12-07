@@ -62,6 +62,12 @@ final class CoreBluetoothTransport: NSObject, BLETransport {
         peripheral.readRSSI()
     }
 
+    func mtu(_ id: UUID) -> Int? {
+        guard let peripheral = peripherals[id], peripheral.state == .connected else { return nil }
+        // L'en-tête ATT d'une écriture prend 3 octets.
+        return peripheral.maximumWriteValueLength(for: .withoutResponse) + 3
+    }
+
     func write(_ bytes: [UInt8], to id: UUID, characteristic: String, withResponse: Bool) {
         guard let (peripheral, target) = find(id, characteristic) else {
             onEvent?(.written(id, error: "\(characteristic) introuvable"))
@@ -160,7 +166,9 @@ extension CoreBluetoothTransport: CBPeripheralDelegate {
         guard count == 1 else { return }
         let names: [(CBCharacteristicProperties, String)] = [
             (.read, "read"), (.write, "write"), (.writeWithoutResponse, "writeWithoutResponse"),
-            (.notify, "notify"), (.indicate, "indicate"),
+            (.notify, "notify"), (.indicate, "indicate"), (.broadcast, "broadcast"),
+            (.authenticatedSignedWrites, "authenticatedSignedWrites"), (.extendedProperties, "extendedProperties"),
+            (.notifyEncryptionRequired, "notifyEncryptionRequired"), (.indicateEncryptionRequired, "indicateEncryptionRequired"),
         ]
         onEvent?(.connected(id, (peripheral.services ?? []).flatMap { service in
             (service.characteristics ?? []).map { characteristic in

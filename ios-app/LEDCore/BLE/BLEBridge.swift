@@ -116,6 +116,8 @@ final class BLEBridge {
         transport.read(id, characteristic: characteristic)
     }
 
+    func mtu(_ id: UUID) -> Int? { links[id] == .ready ? transport.mtu(id) : nil }
+
     func refreshRSSI() {
         for (id, link) in links where link == .ready { transport.readRSSI(id) }
     }

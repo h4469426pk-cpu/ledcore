@@ -1,4 +1,4 @@
-/** Outils du Labo : checksums configurables et plan de fuzzing, indépendants de tout appareil. */
+/** Outils du Laboratoire : checksums configurables et plan de fuzzing, indépendants de tout appareil. */
 import { byte, clamp, MAX_FRAME, parseHex, sum8 } from './bytes.ts';
 
 export type ChecksumAlgorithm =
@@ -60,17 +60,22 @@ export function applyChecksum(bytes: number[], config: ChecksumConfig): number[]
   return out;
 }
 
+export type FuzzValues =
+  /** Valeurs isolées et plages, ex. `[1, [0x10, 0x1f]]`. */
+  | { kind: 'list'; values: (number | [number, number])[] }
+  | { kind: 'sweep'; from?: number; to?: number }
+  /** Inverse chaque bit de l'octet de base, un par un. */
+  | { kind: 'bits' };
+
 export interface FuzzConfig {
   /** Trames hexadécimales envoyées avant les essais. */
   init?: { hex: string; delayMs: number }[];
   base: string;
-  /** Positions à faire varier, une à la fois. */
+  /** Positions à faire varier, une à la fois, ou toutes les combinaisons des deux si `second` est donné. */
   indices: number[];
-  mode:
-    | { kind: 'list'; values: number[] }
-    | { kind: 'sweep'; from?: number; to?: number }
-    /** Inverse chaque bit de l'octet de base, un par un. */
-    | { kind: 'bits' };
+  mode: FuzzValues;
+  /** Valeurs de la seconde position. */
+  second?: FuzzValues;
   delayMs: number;
   /** Pause après chaque retour à la trame de base. */
   restoreDelayMs?: number;
@@ -83,7 +88,11 @@ export interface FuzzStep {
   delayAfterMs: number;
   index?: number;
   value?: number;
+  index2?: number;
+  value2?: number;
 }
+
+const MAX_PAIRS = 20_000;
 
 /** Liste complète des envois. La trame de base est rétablie après chaque position, donc aussi à la fin. */
 export function planFuzz(config: FuzzConfig): FuzzStep[] {
@@ -93,14 +102,15 @@ export function planFuzz(config: FuzzConfig): FuzzStep[] {
   if (seal(base).length > MAX_FRAME) throw new Error(`Trame trop longue (${MAX_FRAME} octets maximum)`);
   if (config.indices.length === 0) throw new Error('Aucun octet sélectionné');
 
-  const valuesFor = (original: number): number[] => {
-    const { mode } = config;
-    if (mode.kind === 'list') return mode.values.map(byte);
-    if (mode.kind === 'bits') return Array.from({ length: 8 }, (_, bit) => original ^ (1 << bit));
-    const from = byte(mode.from ?? 0x00);
-    const to = byte(mode.to ?? 0xff);
+  const range = (first: number, last: number): number[] => {
+    const [from, to] = [byte(first), byte(last)];
     if (from > to) throw new RangeError('Balayage : début supérieur à la fin');
     return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  };
+  const valuesFor = (original: number, mode = config.mode): number[] => {
+    if (mode.kind === 'list') return [...new Set(mode.values.flatMap((v) => (Array.isArray(v) ? range(...v) : byte(v))))];
+    if (mode.kind === 'bits') return Array.from({ length: 8 }, (_, bit) => original ^ (1 << bit));
+    return range(mode.from ?? 0x00, mode.to ?? 0xff);
   };
 
   const steps: FuzzStep[] = (config.init ?? []).map(({ hex, delayMs }) => ({
@@ -108,11 +118,32 @@ export function planFuzz(config: FuzzConfig): FuzzStep[] {
     bytes: parseHex(hex),
     delayAfterMs: delay(delayMs),
   }));
-  for (const position of new Set(config.indices)) {
+  const positions = [...new Set(config.indices)];
+  for (const position of positions) {
     index(position, base.length - 1, 'Octet');
     if (config.checksum && config.checksum.algorithm.kind !== 'none' && config.checksum.at === position) {
       throw new Error(`L'octet ${position} contient le checksum : il serait recalculé à chaque essai`);
     }
+  }
+  const restore: FuzzStep = { kind: 'restore', bytes: seal(base), delayAfterMs: delay(config.restoreDelayMs ?? config.delayMs) };
+  if (config.second) {
+    if (positions.length !== 2) throw new Error('Choisissez exactement 2 octets à combiner');
+    const [a, b] = positions as [number, number];
+    const [first, second] = [valuesFor(base[a]!), valuesFor(base[b]!, config.second)];
+    if (first.length * second.length > MAX_PAIRS) {
+      throw new Error(`${first.length * second.length} combinaisons, ${MAX_PAIRS} au maximum : réduisez les plages`);
+    }
+    for (const value of first) {
+      for (const value2 of second) {
+        const probe = [...base];
+        probe[a] = value;
+        probe[b] = value2;
+        steps.push({ kind: 'probe', bytes: seal(probe), delayAfterMs: delay(config.delayMs), index: a, value, index2: b, value2 });
+      }
+    }
+    return [...steps, restore];
+  }
+  for (const position of positions) {
     for (const value of valuesFor(base[position]!)) {
       const probe = [...base];
       probe[position] = value;
@@ -124,7 +155,7 @@ export function planFuzz(config: FuzzConfig): FuzzStep[] {
         value,
       });
     }
-    steps.push({ kind: 'restore', bytes: seal(base), delayAfterMs: delay(config.restoreDelayMs ?? config.delayMs) });
+    steps.push(restore);
   }
   return steps;
 }

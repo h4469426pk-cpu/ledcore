@@ -1,10 +1,11 @@
 /** Noyau commun, exposé à JavaScriptCore sous le nom global `LEDCore`. Chaque pilote tourne dans sa propre copie. */
 import * as bytes from './bytes.ts';
+import { build, buildFrame, withFormulas, type Formulas } from './formulas.ts';
 import { applyChecksum, planFuzz } from './generic-fuzzer.ts';
 import type { Advertisement, Command, DeviceState, Driver, Encoded, Match } from './types.ts';
 
 /** Outils prêtés au code des pilotes. */
-export const kit = { ...bytes };
+export const kit = { ...bytes, build };
 
 let driver: Driver | undefined;
 
@@ -13,11 +14,12 @@ function current(): Driver {
   return driver;
 }
 
-/** Reçoit l'objet `driver` défini par le code du pilote. */
-export function install(candidate: Driver): void {
+/** Reçoit l'objet `driver` défini par le code du pilote, et les formules de sa fiche. Les secondes suffisent. */
+export function install(candidate?: Driver, formulas?: Formulas | null): void {
+  if (formulas) candidate = withFormulas(candidate, formulas);
   if (typeof candidate?.encode !== 'function') throw new TypeError('Le code doit définir « const driver = { commands, encode, … } »');
   if (!Array.isArray(candidate.commands) || !candidate.commands.includes('power')) {
-    throw new TypeError('« commands » doit être une liste contenant au moins « power »');
+    throw new TypeError(formulas ? 'Il manque les trames ON et OFF, ou une formule de couleur' : '« commands » doit être une liste contenant au moins « power »');
   }
   driver = candidate;
 }
@@ -97,5 +99,5 @@ export function check(): { command: string; frames: string[] }[] {
   return report;
 }
 
-export const lab = { applyChecksum, planFuzz };
+export const lab = { applyChecksum, buildFrame, planFuzz };
 export { renderEffect, softwareEffects } from './software-effects.ts';

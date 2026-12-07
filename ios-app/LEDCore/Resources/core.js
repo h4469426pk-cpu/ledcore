@@ -144,31 +144,54 @@ var LEDCore = (() => {
     out[at] = checksum(bytes.slice(from, to), config.algorithm);
     return out;
   }
+  var MAX_PAIRS = 2e4;
   function planFuzz(config) {
     const delay = (ms) => clamp(ms, 20, 6e4);
     const base = parseHex(config.base);
     const seal = (bytes) => config.checksum ? applyChecksum(bytes, config.checksum) : bytes;
     if (seal(base).length > MAX_FRAME) throw new Error(`Trame trop longue (${MAX_FRAME} octets maximum)`);
     if (config.indices.length === 0) throw new Error("Aucun octet sélectionné");
-    const valuesFor = (original) => {
-      const { mode } = config;
-      if (mode.kind === "list") return mode.values.map(byte);
-      if (mode.kind === "bits") return Array.from({ length: 8 }, (_, bit) => original ^ 1 << bit);
-      const from = byte(mode.from ?? 0);
-      const to = byte(mode.to ?? 255);
+    const range = (first, last) => {
+      const [from, to] = [byte(first), byte(last)];
       if (from > to) throw new RangeError("Balayage : début supérieur à la fin");
       return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    };
+    const valuesFor = (original, mode = config.mode) => {
+      if (mode.kind === "list") return [...new Set(mode.values.flatMap((v) => Array.isArray(v) ? range(...v) : byte(v)))];
+      if (mode.kind === "bits") return Array.from({ length: 8 }, (_, bit) => original ^ 1 << bit);
+      return range(mode.from ?? 0, mode.to ?? 255);
     };
     const steps = (config.init ?? []).map(({ hex, delayMs }) => ({
       kind: "init",
       bytes: parseHex(hex),
       delayAfterMs: delay(delayMs)
     }));
-    for (const position of new Set(config.indices)) {
+    const positions = [...new Set(config.indices)];
+    for (const position of positions) {
       index(position, base.length - 1, "Octet");
       if (config.checksum && config.checksum.algorithm.kind !== "none" && config.checksum.at === position) {
         throw new Error(`L'octet ${position} contient le checksum : il serait recalculé à chaque essai`);
       }
+    }
+    const restore = { kind: "restore", bytes: seal(base), delayAfterMs: delay(config.restoreDelayMs ?? config.delayMs) };
+    if (config.second) {
+      if (positions.length !== 2) throw new Error("Choisissez exactement 2 octets à combiner");
+      const [a, b] = positions;
+      const [first, second] = [valuesFor(base[a]), valuesFor(base[b], config.second)];
+      if (first.length * second.length > MAX_PAIRS) {
+        throw new Error(`${first.length * second.length} combinaisons, ${MAX_PAIRS} au maximum : réduisez les plages`);
+      }
+      for (const value of first) {
+        for (const value2 of second) {
+          const probe = [...base];
+          probe[a] = value;
+          probe[b] = value2;
+          steps.push({ kind: "probe", bytes: seal(probe), delayAfterMs: delay(config.delayMs), index: a, value, index2: b, value2 });
+        }
+      }
+      return [...steps, restore];
+    }
+    for (const position of positions) {
       for (const value of valuesFor(base[position])) {
         const probe = [...base];
         probe[position] = value;
@@ -180,10 +203,123 @@ var LEDCore = (() => {
           value
         });
       }
-      steps.push({ kind: "restore", bytes: seal(base), delayAfterMs: delay(config.restoreDelayMs ?? config.delayMs) });
+      steps.push(restore);
     }
     return steps;
   }
+
+  // formulas.ts
+  function build(tokens, values) {
+    if (!Array.isArray(tokens) || tokens.length === 0 || tokens.length > MAX_FRAME) throw new Error(`Une trame contient de 1 à ${MAX_FRAME} octets`);
+    const bytes = [];
+    const full = (value) => byte(percent(value) * 255 / 100);
+    for (const token of tokens) {
+      if (typeof token === "number") bytes.push(byte(token));
+      else if (typeof token === "object" && token) {
+        if (token.algorithm.kind === "none") throw new Error("Choisissez un type de checksum");
+        const from = token.from ?? 0;
+        if (from >= bytes.length) throw new Error("Le checksum doit suivre les octets qu’il couvre");
+        bytes.push(checksum(bytes.slice(from), token.algorithm));
+      } else {
+        switch (token) {
+          case "r":
+          case "g":
+          case "b":
+          case "effect":
+            bytes.push(byte(values[token]));
+            break;
+          case "brightness":
+          case "speed":
+            bytes.push(percent(values[token]));
+            break;
+          case "brightness255":
+            bytes.push(full(values.brightness));
+            break;
+          case "speed255":
+            bytes.push(full(values.speed));
+            break;
+          case "seq":
+            bytes.push((values.seq ?? 0) & 255);
+            break;
+          default:
+            throw new Error(`Bloc inconnu : ${String(token)}`);
+        }
+      }
+    }
+    return bytes;
+  }
+  function withFormulas(base, formulas) {
+    const { setPowerOn, setPowerOff, setColor, setBrightness, setEffect } = formulas;
+    const native = (type) => base?.commands?.includes(type) ?? false;
+    const added = [
+      ...setColor || setPowerOn && setPowerOff ? ["power"] : [],
+      ...setColor ? ["color", "white", "brightness"] : [],
+      ...setBrightness ? ["brightness"] : [],
+      ...setEffect ? ["effect"] : [],
+      "raw"
+    ];
+    const dims = !setBrightness && !native("brightness") && !setColor?.some((t) => t === "brightness" || t === "brightness255");
+    function encode2(state, command) {
+      const send = (next, tokens, coalesce, rgb = next.rgb) => {
+        const look = next.look.kind === "effect" ? next.look : { id: 0, speed: 50 };
+        const bytes = build(tokens, { ...rgb, brightness: next.brightness, speed: look.speed, effect: look.id, seq: next.seq });
+        const wake = state.power === false && command.type !== "power" && (setPowerOn || native("power")) ? encode2(state, { type: "power", on: true }) : null;
+        return {
+          state: { ...next, seq: (wake?.state.seq ?? next.seq) + (tokens.includes("seq") ? 1 : 0) & 255 },
+          // Le compteur a pu avancer avec l'allumage.
+          writes: wake ? [...wake.writes, write(build(tokens, { ...rgb, brightness: next.brightness, speed: look.speed, effect: look.id, seq: wake.state.seq }), { coalesce })] : [write(bytes, { coalesce })]
+        };
+      };
+      const shown = ({ look, rgb, brightness }) => {
+        const color = look.kind === "white" ? kelvinToRgb(look.kelvin) : rgb;
+        return dims ? scale(color, brightness) : color;
+      };
+      const paint = (next) => send(next, setColor, "color", shown(next));
+      switch (command.type) {
+        case "power": {
+          const tokens = command.on ? setPowerOn : setPowerOff;
+          const next = { ...state, power: command.on };
+          if (tokens) return send(next, tokens, null);
+          if (native("power") || !setColor) break;
+          return send(next, setColor, null, command.on ? shown(state) : { r: 0, g: 0, b: 0 });
+        }
+        case "color":
+          if (!setColor) break;
+          return paint({ ...state, power: true, rgb: { r: byte(command.r), g: byte(command.g), b: byte(command.b) }, look: { kind: "color" } });
+        case "white":
+          if (!setColor || native("white")) break;
+          return paint({ ...state, power: true, look: { kind: "white", kelvin: clamp(command.kelvin, KELVIN_MIN, KELVIN_MAX) } });
+        case "brightness": {
+          const next = { ...state, power: true, brightness: percent(command.value) };
+          if (setBrightness) return send(next, setBrightness, "brightness");
+          if (native("brightness") || !setColor) break;
+          if (state.look.kind === "effect") return setEffect ? send(next, setEffect, "effect") : { state: next, writes: [] };
+          return paint(next);
+        }
+        case "effect": {
+          if (!setEffect) break;
+          const speed = percent(command.speed ?? (state.look.kind === "effect" ? state.look.speed : 50));
+          const brightness = percent(command.brightness ?? state.brightness);
+          return send({ ...state, power: true, brightness, look: { kind: "effect", id: byte(command.id), speed } }, setEffect, "effect");
+        }
+        case "raw":
+          if (native("raw")) break;
+          return { state, writes: [write(parseHex(command.hex), { verified: false })] };
+      }
+      if (!base || !native(command.type)) throw new Error(`Commande « ${command.type} » non prise en charge`);
+      return base.encode(state, command);
+    }
+    const known = base?.effects ?? [];
+    const named = formulas.effects ?? [];
+    return {
+      ...base,
+      commands: [.../* @__PURE__ */ new Set([...base?.commands ?? [], ...added])],
+      effects: [...known.filter((effect) => !named.some(({ id }) => id === effect.id)), ...named].sort((a, b) => a.id - b.id),
+      ...setEffect ? { effectIdRange: [0, 255] } : {},
+      encode: encode2
+    };
+  }
+  var buildFrame = (tokens, values) => build(tokens, { ...initialState().rgb, brightness: 100, speed: 50, effect: 0, seq: 0, ...values });
 
   // software-effects.ts
   var softwareEffects = [
@@ -219,16 +355,17 @@ var LEDCore = (() => {
   }
 
   // index.ts
-  var kit = { ...bytes_exports };
+  var kit = { ...bytes_exports, build };
   var driver;
   function current() {
     if (!driver) throw new TypeError("Aucun pilote chargé");
     return driver;
   }
-  function install(candidate) {
+  function install(candidate, formulas) {
+    if (formulas) candidate = withFormulas(candidate, formulas);
     if (typeof candidate?.encode !== "function") throw new TypeError("Le code doit définir « const driver = { commands, encode, … } »");
     if (!Array.isArray(candidate.commands) || !candidate.commands.includes("power")) {
-      throw new TypeError("« commands » doit être une liste contenant au moins « power »");
+      throw new TypeError(formulas ? "Il manque les trames ON et OFF, ou une formule de couleur" : "« commands » doit être une liste contenant au moins « power »");
     }
     driver = candidate;
   }
@@ -299,6 +436,6 @@ var LEDCore = (() => {
     for (const ad of [{}, { name: "LED", serviceUUIDs: ["FFF0"], manufacturerData: [0, 1, 2, 3] }]) match(ad);
     return report;
   }
-  var lab = { applyChecksum, planFuzz };
+  var lab = { applyChecksum, buildFrame, planFuzz };
   return __toCommonJS(index_exports);
 })();

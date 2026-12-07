@@ -40,6 +40,15 @@ test('le checksum est recalculé à chaque essai', () => {
   assert.deepEqual(steps.map((s) => s.bytes), [[0x10, 5, 0x15], [0x10, 0, 0x10]]);
 });
 
+test('deux octets : toutes les combinaisons, chacun ses plages, puis la base', () => {
+  const pair = { base: '10 00 05', indices: [0, 2], delayMs: 100, checksum: { algorithm: { kind: 'sum' } } } as const;
+  const steps = planFuzz({ ...pair, indices: [0, 2], mode: { kind: 'list', values: [1, [0x20, 0x21], 1] }, second: { kind: 'sweep', from: 6, to: 7 } });
+  assert.deepEqual(steps.map((s) => s.bytes.slice(0, 3)), [[1, 0, 6], [1, 0, 7], [0x20, 0, 6], [0x20, 0, 7], [0x21, 0, 6], [0x21, 0, 7], [0x10, 0, 5]]);
+  assert.deepEqual(steps[1], { kind: 'probe', bytes: [1, 0, 7, 8], delayAfterMs: 100, index: 0, value: 1, index2: 2, value2: 7 });
+  assert.throws(() => planFuzz({ ...pair, indices: [0], mode: { kind: 'bits' }, second: { kind: 'bits' } }), /exactement 2/);
+  assert.throws(() => planFuzz({ ...pair, indices: [0, 2], mode: { kind: 'sweep' }, second: { kind: 'sweep' } }), /65536 combinaisons/);
+});
+
 test('configurations refusées', () => {
   const base = { base: '10 00', mode: { kind: 'bits' }, delayMs: 100 } as const;
   assert.throws(() => planFuzz({ ...base, indices: [] }), /Aucun octet/);

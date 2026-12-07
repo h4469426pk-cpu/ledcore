@@ -39,6 +39,8 @@ nonisolated struct DriverFile: Codable, Equatable, Identifiable, Sendable {
     var serviceUUIDs: [String] = []
     var ble = BLE()
     var code = Self.template
+    /// Trames composées au Laboratoire : elles passent avant les fonctions du code, qui peut alors être vide.
+    var formulas: DriverFormulas?
 
     static func newID() -> String { "custom-\(UUID().uuidString.lowercased())" }
 
@@ -83,6 +85,7 @@ nonisolated struct DriverFile: Codable, Equatable, Identifiable, Sendable {
         guard !file.ble.write.isEmpty else { throw Invalid(reason: "Indiquez la caractéristique d'écriture.") }
         file.ble.intervalMs = min(max(ble.intervalMs, 5), 2000)
         guard code.utf8.count <= Self.maxSize / 2 else { throw Invalid(reason: "Code trop long.") }
+        if formulas?.functions.isEmpty == true { file.formulas = nil }
         return file
     }
 
@@ -160,7 +163,7 @@ nonisolated extension DriverFile {
             format: try value(.format, Self.format), id: try value(.id, Self.newID()), name: try c.decode(String.self, forKey: .name),
             brand: try value(.brand, ""), author: try value(.author, ""), version: try value(.version, "1.0"),
             icon: try value(.icon, "lightbulb.led.fill"), keywords: try value(.keywords, []), serviceUUIDs: try value(.serviceUUIDs, []),
-            ble: try c.decode(BLE.self, forKey: .ble), code: try c.decode(String.self, forKey: .code)
+            ble: try c.decode(BLE.self, forKey: .ble), code: try c.decodeIfPresent(String.self, forKey: .code) ?? "", formulas: try c.decodeIfPresent(DriverFormulas.self, forKey: .formulas)
         )
     }
 }

@@ -56,6 +56,7 @@ final class FakeTransport: BLETransport {
         onEvent?(.subscribed(id, characteristic: characteristic, enabled: enabled, error: nil))
     }
     func read(_ id: UUID, characteristic: String) { onEvent?(.received(id, characteristic: characteristic, [0x2a])) }
+    func mtu(_ id: UUID) -> Int? { 185 }
     func readRSSI(_ id: UUID) { onEvent?(.rssi(id, -50)) }
     func write(_ bytes: [UInt8], to id: UUID, characteristic: String, withResponse: Bool) {
         writes.append((id, bytes.hex, characteristic, withResponse))

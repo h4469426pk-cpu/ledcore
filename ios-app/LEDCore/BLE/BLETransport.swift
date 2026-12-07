@@ -13,7 +13,7 @@ nonisolated struct Discovery: Codable, Equatable, Identifiable, Sendable {
 nonisolated struct GATTCharacteristic: Codable, Equatable, Sendable {
     var service: String
     var uuid: String
-    /// read, write, writeWithoutResponse, notify, indicate
+    /// read, write, writeWithoutResponse, notify, indicate… : voir `CoreBluetoothTransport`.
     var properties: [String]
 }
 
@@ -46,5 +46,7 @@ protocol BLETransport: AnyObject {
     /// La valeur arrive par `received`.
     func read(_ id: UUID, characteristic: String)
     func readRSSI(_ id: UUID)
+    /// MTU ATT négocié par iOS ; nil hors connexion.
+    func mtu(_ id: UUID) -> Int?
     func write(_ bytes: [UInt8], to id: UUID, characteristic: String, withResponse: Bool)
 }

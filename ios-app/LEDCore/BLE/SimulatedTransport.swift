@@ -49,6 +49,7 @@ final class SimulatedTransport: BLETransport {
         later(10, .subscribed(id, characteristic: characteristic, enabled: enabled, error: nil))
     }
     func read(_ id: UUID, characteristic: String) { later(20, .received(id, characteristic: characteristic, [0x00])) }
+    func mtu(_ id: UUID) -> Int? { 247 }
     func readRSSI(_ id: UUID) { later(5, .rssi(id, (Self.devices.first { $0.id == id }?.rssi ?? -60) + Int.random(in: -3 ... 3))) }
     func write(_ bytes: [UInt8], to id: UUID, characteristic: String, withResponse: Bool) {
         later(withResponse ? 25 : 3, .written(id, error: nil))

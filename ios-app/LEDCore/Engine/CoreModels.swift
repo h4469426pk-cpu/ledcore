@@ -139,6 +139,8 @@ nonisolated struct FuzzStep: Codable, Equatable, Sendable {
     var delayAfterMs: Int
     var index: Int?
     var value: Int?
+    var index2: Int?
+    var value2: Int?
 }
 
 nonisolated struct DriverMatch: Codable, Equatable, Sendable {
