@@ -11,8 +11,8 @@ final class LightingController {
         var devices: [UUID]
     }
 
-    /// Vide = tous les appareils.
-    private(set) var selection: Set<UUID>
+    /// Appareils réglés par l'écran ouvert. nil = tous.
+    private(set) var focus: Set<UUID>?
     private(set) var scenes: [LightScene]
     private(set) var running: Running?
     private(set) var problem: String?
@@ -28,57 +28,48 @@ final class LightingController {
         self.devices = devices
         self.defaults = defaults
         self.frameInterval = frameInterval
-        func load<Value: Decodable>(_ key: String) -> Value? {
-            defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
-        }
-        selection = load("selection") ?? []
-        scenes = load("scenes") ?? []
+        scenes = defaults.data(forKey: "scenes").flatMap { try? JSONDecoder().decode([LightScene].self, from: $0) } ?? []
     }
 
-    private func store(_ value: some Encodable, _ key: String) {
-        if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
+    private func storeScenes() {
+        if let data = try? JSONEncoder().encode(scenes) { defaults.set(data, forKey: "scenes") }
     }
 
-    // MARK: Groupe
+    // MARK: Appareils visés
 
-    var targets: [SavedDevice] {
-        let chosen = devices.devices.filter { selection.contains($0.id) }
-        return chosen.isEmpty ? devices.devices : chosen
+    var targets: [SavedDevice] { members(focus) }
+    var ready: [SavedDevice] { connected(targets) }
+
+    private func members(_ ids: Set<UUID>?) -> [SavedDevice] {
+        ids.map { ids in devices.devices.filter { ids.contains($0.id) } } ?? devices.devices
     }
-    var ready: [SavedDevice] { targets.filter { devices.bridge.links[$0.id] == .ready } }
-    var isEverything: Bool { targets.count == devices.devices.count }
+    private func connected(_ devices: [SavedDevice]) -> [SavedDevice] { devices.filter { self.devices.bridge.links[$0.id] == .ready } }
 
-    func selectAll() { select([]) }
-
-    func toggle(_ id: UUID) {
-        // Depuis « Tous », toucher un appareil l'isole.
-        select(isEverything ? [id] : selection.symmetricDifference([id]))
-    }
-
-    private func select(_ ids: Set<UUID>) {
-        let known = ids.intersection(devices.devices.map(\.id))
-        selection = known.count == devices.devices.count ? [] : known
-        store(selection, "selection")
+    func setFocus(_ ids: Set<UUID>?) {
+        focus = ids
+        problem = nil
     }
 
-    /// Appareil dont les réglages s'affichent quand plusieurs sont choisis.
+    /// Appareil dont les réglages s'affichent quand plusieurs sont visés.
     var leader: LightState { LightState((ready.first ?? targets.first)?.state) }
-    var isOn: Bool { ready.contains { LightState($0.state).power != false } }
+    var isOn: Bool { ready.contains { LightState($0.state).isOn } }
+    /// Effet logiciel joué par au moins un des appareils visés.
+    var current: Running? { running.flatMap { running in targets.contains { running.devices.contains($0.id) } ? running : nil } }
 
     /// Première couleur visible, pour le mode Caméléon.
-    var liveColor: RGBColor? { ready.lazy.compactMap { LightState($0.state).displayed }.first }
+    var liveColor: RGBColor? { ready.lazy.map { LightState($0.state) }.filter(\.isOn).compactMap(\.displayed).first }
 
     // MARK: Commandes
 
-    /// Envoie aux appareils connectés du groupe qui savent exécuter la commande.
-    func send(_ command: JSONValue, driverID: String? = nil) {
+    /// Envoie aux appareils connectés qui savent exécuter la commande ; sans `ids`, à ceux de l'écran ouvert.
+    func send(_ command: JSONValue, driverID: String? = nil, to ids: Set<UUID>? = nil) {
         guard let type = command["type"]?.string else { return }
-        // La luminosité se règle pendant un effet ; toute autre commande le remplace.
-        if type != "brightness", command != ["type": "power", "on": true] { stopEffect(restore: false) }
-        let able = ready.filter {
+        let able = connected(ids == nil ? targets : members(ids)).filter {
             (driverID == nil || $0.driverID == driverID) && devices.driver($0.driverID)?.commands.contains(type) == true
         }
         problem = able.isEmpty ? "Aucun appareil connecté ne peut exécuter cette commande." : nil
+        // La luminosité se règle pendant un effet ; toute autre commande le remplace.
+        if type != "brightness", command != ["type": "power", "on": true] { leaveEffect(able.map(\.id)) }
         for device in able { attempt([command], on: device.id) }
     }
 
@@ -93,16 +84,21 @@ final class LightingController {
 
     // MARK: Effets logiciels
 
-    func start(_ effect: SoftwareEffect, speed: Double = 50) {
-        let color = running?.color ?? leader.displayed ?? .white
+    func start(_ effect: SoftwareEffect, speed: Double = 50) { start(effect, speed: speed, on: ready) }
+
+    private func start(_ effect: SoftwareEffect, speed: Double, on group: [SavedDevice]) {
+        guard !group.isEmpty else { problem = "Aucun appareil connecté."; return }
+        let ids = group.map(\.id)
+        let color = running.flatMap { $0.devices.contains(where: ids.contains) ? $0.color : nil }
+            ?? LightState(group[0].state).displayed ?? .white
         // D'un effet à l'autre, l'état d'origine reste celui d'avant le premier.
         let original = before
-        stopEffect(restore: false)
-        let group = ready
-        guard !group.isEmpty else { problem = "Aucun appareil connecté."; return }
+        leaveEffect(ids)
+        // Un seul effet à la fois : les appareils de l'ancien retrouvent leur état.
+        stopEffect()
         problem = nil
         before = Dictionary(uniqueKeysWithValues: group.map { ($0.id, original[$0.id] ?? LightState($0.state).commands) })
-        running = Running(effect: effect, speed: speed, color: color, devices: group.map(\.id))
+        running = Running(effect: effect, speed: speed, color: color, devices: ids)
         loop = Task { [weak self, frameInterval] in
             var phase = 0.0, last = ContinuousClock.now
             while !Task.isCancelled {
@@ -134,6 +130,16 @@ final class LightingController {
 
     func setSpeed(_ speed: Double) { running?.speed = speed }
 
+    /// Retire ces appareils de l'effet en cours, qui continue sur les autres.
+    private func leaveEffect(_ ids: [UUID]) {
+        guard let playing = running?.devices else { return }
+        let rest = playing.filter { !ids.contains($0) }
+        if rest.isEmpty { return stopEffect(restore: false) }
+        if rest.count == playing.count { return }
+        running?.devices = rest
+        for id in ids { before[id] = nil }
+    }
+
     func stopEffect(restore: Bool = true) {
         loop?.cancel()
         loop = nil
@@ -149,26 +155,25 @@ final class LightingController {
 
     func saveScene(named name: String) {
         // Pendant un effet, l'état courant n'est qu'une image de l'animation.
-        let states = targets.map { ($0.id, running == nil ? LightState($0.state).commands : before[$0.id] ?? LightState($0.state).commands) }
+        let states = targets.map { ($0.id, before[$0.id] ?? LightState($0.state).commands) }
         scenes.append(LightScene(
             id: UUID(), name: name, symbol: "sparkles", devices: Dictionary(uniqueKeysWithValues: states),
-            animation: running.map { .init(id: $0.effect.id, speed: $0.speed) }
+            animation: current.map { .init(id: $0.effect.id, speed: $0.speed) }
         ))
-        store(scenes, "scenes")
+        storeScenes()
     }
 
     func deleteScene(_ id: UUID) {
         scenes.removeAll { $0.id == id }
-        store(scenes, "scenes")
+        storeScenes()
     }
 
     func activate(_ scene: LightScene) {
-        stopEffect(restore: false)
-        let wanted = scene.devices.isEmpty ? targets : devices.devices.filter { scene.devices[$0.id] != nil }
-        let connected = wanted.filter { devices.bridge.links[$0.id] == .ready }
-        guard !connected.isEmpty else { problem = "Aucun appareil de cette scène n'est connecté."; return }
+        let wanted = connected(scene.devices.isEmpty ? targets : devices.devices.filter { scene.devices[$0.id] != nil })
+        guard !wanted.isEmpty else { problem = "Aucun appareil de cette scène n'est connecté."; return }
         problem = nil
-        for (index, device) in connected.enumerated() {
+        leaveEffect(wanted.map(\.id))
+        for (index, device) in wanted.enumerated() {
             attempt(scene.devices[device.id] ?? scene.cycle[index % scene.cycle.count], on: device.id)
         }
         guard let animation = scene.animation else { return }
@@ -176,7 +181,6 @@ final class LightingController {
             problem = "Effet \(animation.id) absent du cœur actif."
             return
         }
-        select(Set(wanted.map(\.id)))
-        start(effect, speed: animation.speed)
+        start(effect, speed: animation.speed, on: devices.devices.filter { device in wanted.contains { $0.id == device.id } })
     }
 }

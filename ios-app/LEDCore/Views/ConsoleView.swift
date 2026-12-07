@@ -31,50 +31,48 @@ struct ConsoleView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Group {
-                    if !model.devices.devices.isEmpty { Section("Santé Bluetooth") { ForEach(model.devices.devices) { metrics($0) } } }
-                    Section {
-                        KindFilter(kinds: $kinds)
-                        Picker("Appareil", selection: $device) {
-                            Text("Tous").tag(UUID?.none)
-                            ForEach(model.devices.devices) { Text($0.name).tag(UUID?.some($0.id)) }
-                        }
-                        if let message { Text(message).font(.footnote) }
+        List {
+            Group {
+                if !model.devices.devices.isEmpty { Section("Santé Bluetooth") { ForEach(model.devices.devices) { metrics($0) } } }
+                Section {
+                    KindFilter(kinds: $kinds)
+                    Picker("Appareil", selection: $device) {
+                        Text("Tous").tag(UUID?.none)
+                        ForEach(model.devices.devices) { Text($0.name).tag(UUID?.some($0.id)) }
                     }
-                    Section(paused ? "Trames (en pause)" : "Trames") {
-                        if shown.isEmpty { Text("Aucune trame ne correspond aux filtres.").foregroundStyle(.secondary) }
-                        ForEach(shown) { LogRow(entry: $0, device: name($0.device)) }
-                    }
+                    if let message { Text(message).font(.footnote) }
                 }
-                .themedRows()
-            }
-            .themedBackground()
-            .navigationTitle("Console")
-            .searchable(text: $search, prompt: "Octets ou texte")
-            .toolbar {
-                Button(paused ? "Reprendre" : "Pause", systemImage: paused ? "play.fill" : "pause.fill") { paused.toggle() }
-                Menu("Journal", systemImage: "ellipsis") {
-                    Button("Envoyer au Mac", systemImage: "square.and.arrow.up") { Task { await export() } }.disabled(exporting)
-                    Button("Effacer", systemImage: "trash", role: .destructive) {
-                        model.log.clear()
-                        shown = []
-                    }
+                Section(paused ? "Trames (en pause)" : "Trames") {
+                    if shown.isEmpty { Text("Aucune trame ne correspond aux filtres.").foregroundStyle(.secondary) }
+                    ForEach(shown) { LogRow(entry: $0, device: name($0.device)) }
                 }
             }
-            // Un effet produit des dizaines de trames par seconde : la liste suit quatre fois par seconde.
-            .task(id: Filter(kinds: kinds, device: device, search: search, paused: paused)) {
-                repeat {
-                    refresh()
-                    try? await Task.sleep(for: .milliseconds(250))
-                } while !Task.isCancelled && !paused
-            }
-            .task {
-                while !Task.isCancelled {
-                    model.bridge.refreshRSSI()
-                    try? await Task.sleep(for: .seconds(3))
+            .themedRows()
+        }
+        .themedBackground()
+        .navigationTitle("Console")
+        .searchable(text: $search, prompt: "Octets ou texte")
+        .toolbar {
+            Button(paused ? "Reprendre" : "Pause", systemImage: paused ? "play.fill" : "pause.fill") { paused.toggle() }
+            Menu("Journal", systemImage: "ellipsis") {
+                Button("Envoyer au Mac", systemImage: "square.and.arrow.up") { Task { await export() } }.disabled(exporting)
+                Button("Effacer", systemImage: "trash", role: .destructive) {
+                    model.log.clear()
+                    shown = []
                 }
+            }
+        }
+        // Un effet produit des dizaines de trames par seconde : la liste suit quatre fois par seconde.
+        .task(id: Filter(kinds: kinds, device: device, search: search, paused: paused)) {
+            repeat {
+                refresh()
+                try? await Task.sleep(for: .milliseconds(250))
+            } while !Task.isCancelled && !paused
+        }
+        .task {
+            while !Task.isCancelled {
+                model.bridge.refreshRSSI()
+                try? await Task.sleep(for: .seconds(3))
             }
         }
     }

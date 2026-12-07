@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { initialState, parseHex, toHex } from '../src/core/bytes.ts';
 import { magicLightBar as driver } from '../src/core/drivers/magic-light-bar.ts';
 import { planFuzz } from '../src/core/drivers/generic-fuzzer.ts';
-import type { Command, DeviceState } from '../src/core/types.ts';
+import type { Command, DeviceState, ScheduleInput } from '../src/core/types.ts';
 
 const script = readFileSync(join(import.meta.dirname, '../../reference/magiclight/test-barre.js'), 'utf8');
 /** Lit la trame dans le script d'origine : le test ne dépend pas d'une recopie. */
@@ -45,7 +45,7 @@ test('blancs mélangés en RGB, teintes réglées sur la barre', () => {
   assert.deepEqual(hex({ type: 'white', kelvin: 2000 }), ['7e 00 05 03 ff 89 0e 00 ef']);
   assert.deepEqual(hex({ type: 'white', kelvin: 7000 }), ['7e 00 05 03 c3 e1 ff 00 ef']);
   assert.equal(send({ type: 'white', kelvin: 2000 }).writes[0]!.verified, true);
-  assert.deepEqual(driver.info.unverifiedCommands, []);
+  assert.ok(!driver.info.unverifiedCommands.includes('white'));
   const reds = [2000, 3000, 4000, 5000, 6000, 7000].map((kelvin) => send({ type: 'white', kelvin }).writes[0]!.bytes[4]!);
   assert.deepEqual(reds, reds.toSorted((a, b) => b - a), 'le rouge ne remonte jamais en allant vers le froid');
 });
@@ -83,4 +83,30 @@ test('le fuzzer reproduit exactement les envois de test-barre.js', () => {
     expected.push([original('trameDeBase'), 2000]);
   }
   assert.deepEqual(steps.map((s) => [toHex(s.bytes), s.delayAfterMs]), expected);
+});
+
+test('horaires elkbledom : un allumage, une extinction, à confirmer sur la barre', () => {
+  const now = new Date(2026, 11, 7, 12, 0, 0).getTime();
+  const set = (state: DeviceState, schedule: Partial<ScheduleInput>) => driver.encode(state, {
+    type: 'setSchedule', now, schedule: { enabled: true, hour: 7, minute: 30, days: 0x1f, action: { kind: 'on' }, ...schedule },
+  });
+  const on = set(initialState(), {});
+  assert.deepEqual(on.writes.map((w) => toHex(w.bytes)), ['7e 07 83 0c 00 00 01 ff ef', '7e 00 82 07 1e 00 00 9f ef']);
+  assert.equal(on.writes[1]!.verified, false);
+  assert.throws(() => set(on.state, {}), /qu’un horaire d’allumage/);
+  assert.throws(() => set(on.state, { action: { kind: 'effect', id: 1, speed: 50 } }), /ne sait programmer/);
+  assert.throws(() => set(initialState(), { days: 0 }), /au moins un jour/);
+
+  const both = set(on.state, { hour: 23, minute: 0, days: 0x60, action: { kind: 'off' } });
+  assert.equal(toHex(both.writes[1]!.bytes), '7e 00 82 17 00 00 01 e0 ef');
+  assert.equal(both.state.schedules!.length, 2);
+  assert.equal(toHex(set(both.state, { slot: 0, enabled: false }).writes[1]!.bytes), '7e 00 82 07 1e 00 00 1f ef');
+
+  const moved = set(on.state, { slot: 0, action: { kind: 'off' } });
+  assert.deepEqual(moved.writes.slice(1).map((w) => toHex(w.bytes)), ['7e 00 82 00 00 00 00 00 ef', '7e 00 82 07 1e 00 01 9f ef']);
+  assert.deepEqual(moved.state.schedules!.map((s) => s.slot), [1]);
+
+  const removed = driver.encode(both.state, { type: 'deleteSchedule', slot: 0 });
+  assert.deepEqual(removed.writes.map((w) => toHex(w.bytes)), ['7e 00 82 00 00 00 00 00 ef']);
+  assert.deepEqual(removed.state.schedules!.map((s) => s.slot), [1]);
 });

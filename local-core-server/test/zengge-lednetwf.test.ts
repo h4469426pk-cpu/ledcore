@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { initialState, parseHex, toHex } from '../src/core/bytes.ts';
 import { frame, zenggeLednetwf as driver } from '../src/core/drivers/zengge-lednetwf.ts';
-import type { Command, DeviceState } from '../src/core/types.ts';
+import type { Command, DeviceState, ScheduleInput } from '../src/core/types.ts';
 
 const file = join(import.meta.dirname, '../../reference/bouvens-lednetwf-46cc/raw-packets.json');
 const captures = new Map<string, number[]>();
@@ -44,7 +44,7 @@ const commands: Record<string, Command> = {
 for (const [name, command] of Object.entries(commands)) {
   test(`commande = capture : ${name}`, () => {
     const expected = captures.get(name)!;
-    assert.deepEqual(hex(command, { seq: expected[1]! }), [toHex(expected)]);
+    assert.equal(hex(command, { seq: expected[1]! })[0], toHex(expected));
   });
 }
 
@@ -170,4 +170,131 @@ test('retrouve la MAC dans l’annonce', () => {
 
 test('refuse une valeur non numérique au lieu d’envoyer 0x00', () => {
   assert.throws(() => send({ type: 'color', r: NaN, g: 0, b: 0 }), RangeError);
+});
+
+// Horloge et horaires
+
+const slotsOf = (name: string) => {
+  const table = captures.get(name)!.slice(9, -3);
+  return Array.from({ length: 6 }, (_, i) => table.slice(i * 14, (i + 1) * 14));
+};
+const tableReply = (slots: number[][]) => {
+  const p = [0x0f, 0x22, ...slots.flat(), 0x00];
+  return notification(toHex([...p, p.reduce((a, b) => (a + b) & 0xff, 0)]).replaceAll(' ', ''));
+};
+const read = (slots: number[][], state: Partial<DeviceState> = {}) => driver.decode({ ...initialState(), ...state }, tableReply(slots))!;
+const none = [0x0f, ...Array(13).fill(0)];
+const noon = at(2026, 11, 7, 12, 0, 0); // lundi
+
+test('à la connexion : état, mise à l’heure, puis relecture de l’horloge et des horaires', () => {
+  const { state, writes } = send({ type: 'connect', now: at(2025, 9, 4, 16, 55, 33) }, { seq: 1 });
+  assert.deepEqual(writes.map((w) => toHex(w.bytes.slice(8, -1))), [
+    '81 8a 8b', '10 14 19 0a 04 10 37 21 06 00 0f', '11 1a 1b 0f', '22 2a 2b 0f',
+  ]);
+  assert.deepEqual(writes.map((w) => w.bytes[1]), [1, 2, 3, 4]);
+  assert.equal(state.seq, 5);
+  for (const [name, i] of [['read_rtc_clock_seq05', 2], ['read_timer_table_seq04', 3]] as const) {
+    assert.deepEqual(writes[i]!.bytes.slice(2), captures.get(name)!.slice(2));
+  }
+});
+
+test('lit la table capturée de l’app ZENGGE', () => {
+  const state = read(slotsOf('effect_table_09_seq09'));
+  assert.equal(state.schedulesConfirmed, true);
+  const [once, daily, off, effect, ...rest] = state.schedules!;
+  assert.deepEqual(rest, []);
+  assert.deepEqual(once, { slot: 0, enabled: true, hour: 16, minute: 58, days: 0, date: '2025-10-04', action: once!.action });
+  assert.deepEqual(daily, { slot: 1, enabled: true, hour: 17, minute: 57, days: 0x7f, date: null, action: { kind: 'on' } });
+  assert.deepEqual(off, { slot: 2, enabled: true, hour: 18, minute: 58, days: 0x43, date: null, action: { kind: 'off' } });
+  assert.deepEqual(effect!.action, { kind: 'effect', id: 0x34, speed: 71 });
+});
+
+test('écrit exactement la table capturée', () => {
+  const expected = captures.get('effect_table_07_seq07')!;
+  let { state } = { state: read(Array(6).fill(none), { seq: 5 }) };
+  for (const schedule of [
+    { enabled: true, hour: 17, minute: 57, days: 0x7f, action: { kind: 'on' } },
+    { enabled: true, hour: 18, minute: 58, days: 0x43, action: { kind: 'off' } },
+  ] as const) {
+    const result = driver.encode(state, { type: 'setSchedule', now: noon, schedule });
+    assert.equal(result.writes.length, 4, 'heure, table, relecture des deux');
+    state = result.state;
+    if (schedule.action.kind === 'off') assert.deepEqual(result.writes[1]!.bytes.slice(2), expected.slice(2));
+  }
+  assert.equal(state.schedulesConfirmed, false);
+});
+
+test('couleur et effet : formats vérifiés par la référence', () => {
+  const empty = read(Array(6).fill(none));
+  const slot = (action: ScheduleInput['action']) =>
+    driver.encode(empty, { type: 'setSchedule', now: noon, schedule: { enabled: true, hour: 7, minute: 30, days: 1, action } }).state.slots![0]!;
+  assert.equal(toHex(slot({ kind: 'color', r: 0, g: 255, b: 0, brightness: 100 }).slice(7)), '02 61 00 ff 00 00 f0');
+  assert.equal(toHex(slot({ kind: 'color', r: 0, g: 255, b: 0, brightness: 50 }).slice(8, 12)), '61 00 80 00');
+  assert.equal(toHex(slot({ kind: 'effect', id: 0x25, speed: 100 }).slice(8)), '25 01 00 00 00 f0');
+});
+
+test('horaire unique : aujourd’hui si l’heure est à venir, sinon demain', () => {
+  const empty = read(Array(6).fill(none));
+  const date = (hour: number) => driver.encode(empty, {
+    type: 'setSchedule', now: noon, schedule: { enabled: true, hour, minute: 0, days: 0, action: { kind: 'on' } },
+  }).state.schedules![0]!.date;
+  assert.equal(date(13), '2026-12-07');
+  assert.equal(date(12), '2026-12-08');
+});
+
+test('modifier ou supprimer un horaire ne touche pas aux autres', () => {
+  const slots = slotsOf('effect_table_09_seq09');
+  slots[4] = [0xf0, 0, 0, 0, 6, 0, 0, 0x02, 0x99, 1, 2, 3, 4, 0xf0]; // mode inconnu
+  let state = read(slots);
+  const unknown = state.schedules![4]!;
+  assert.equal(unknown.action.kind, 'other');
+  state = driver.encode(state, { type: 'setSchedule', now: noon, schedule: { ...unknown, enabled: false } }).state;
+  assert.deepEqual(state.slots![4], [0x0f, ...slots[4].slice(1)]);
+  state = driver.encode(state, { type: 'deleteSchedule', slot: 1 }).state;
+  assert.deepEqual(state.slots, [slots[0], none, slots[2], slots[3], [0x0f, ...slots[4].slice(1)], none]);
+});
+
+test('refuse d’écrire sans avoir lu, et quand la mémoire est pleine', () => {
+  const schedule = { enabled: true, hour: 7, minute: 0, days: 1, action: { kind: 'on' } } as const;
+  assert.throws(() => send({ type: 'setSchedule', now: noon, schedule }), /pas encore lus/);
+  assert.throws(() => send({ type: 'deleteSchedule', slot: 0 }), /pas encore lus/);
+  const full = read(Array(6).fill(slotsOf('effect_table_06_seq06')[0]!));
+  assert.throws(() => driver.encode(full, { type: 'setSchedule', now: noon, schedule }), /Mémoire pleine/);
+  assert.deepEqual(send({ type: 'resetSchedules' }).state.schedules, []);
+});
+
+test('une lecture antérieure à la dernière écriture est ignorée', () => {
+  let state = read(Array(6).fill(none));
+  const add = (hour: number) => {
+    state = driver.encode(state, { type: 'setSchedule', now: noon, schedule: { enabled: true, hour, minute: 0, days: 1, action: { kind: 'on' } } }).state;
+    return state.slots!;
+  };
+  const first = add(7);
+  const second = add(8);
+  state = driver.decode(state, tableReply(first))!;
+  assert.deepEqual([state.schedules!.length, state.schedulesConfirmed], [2, false]);
+  state = driver.decode(state, tableReply(second))!;
+  assert.deepEqual([state.schedules!.length, state.schedulesConfirmed], [2, true]);
+});
+
+for (const header of [5, 8]) {
+  test(`table reçue en morceaux, en-tête de ${header} octets`, () => {
+    const slots = slotsOf('effect_table_09_seq09');
+    const bytes = tableReply(slots);
+    let state = driver.decode(initialState(), bytes.slice(0, 100))!;
+    assert.equal(state.schedules, undefined);
+    // Un état reçu entre deux morceaux ne doit pas les perdre.
+    state = driver.decode(state, notification(FADE7_FAST))!;
+    state = driver.decode(state, [...[4, 2, 0, 1, 70, 0, 71, 10].slice(0, header), ...bytes.slice(100, 170)])!;
+    state = driver.decode(state, [...[4, 2, 128, 2, 45, 0, 46, 10].slice(0, header), ...bytes.slice(170)])!;
+    assert.deepEqual(state.slots, slots);
+    assert.equal(state.partial, '');
+  });
+}
+
+test('écart de l’horloge interne', () => {
+  const { state } = send({ type: 'syncClock', now: noon });
+  assert.deepEqual(state.clock, { setAt: noon, driftSeconds: null });
+  const decoded = driver.decode(state, notification('0F11141A0C070B3B32010000'), noon)!; // 11:59:50
+  assert.deepEqual(decoded.clock, { setAt: noon, driftSeconds: -10 });
 });

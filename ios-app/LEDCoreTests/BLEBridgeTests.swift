@@ -33,14 +33,16 @@ struct BLEBridgeTests {
         #expect(bridge.links[bar] == .ready)
         #expect(bridge.links[strip] == .ready)
         for id in [bar, strip] { try devices.send(["type": "color", "r": 255, "g": 0, "b": 0], to: id) }
-        #expect(await eventually { transport.writes.count == 4 })
+        #expect(await eventually { transport.writes.count == 7 })
 
         let barFrames = transport.hex(bar)
         #expect(barFrames.first?.hasPrefix("7e 07 83") == true, "mise à l'heure envoyée en premier")
         #expect(barFrames.last == "7e 00 05 03 ff 00 00 00 ef")
-        #expect(transport.hex(strip) == [
-            "00 00 80 00 00 04 05 0a 81 8a 8b 96", "00 01 80 00 00 08 09 0b 31 ff 00 00 00 00 0f 3f",
-        ])
+        let stripFrames = transport.hex(strip)
+        #expect(stripFrames.first == "00 00 80 00 00 04 05 0a 81 8a 8b 96")
+        #expect(stripFrames[1].contains("0c 0d 0b 10 14"), "mise à l'heure")
+        #expect(stripFrames[2].hasSuffix("11 1a 1b 0f 55") && stripFrames[3].hasSuffix("22 2a 2b 0f 86"), "relecture de l'horloge et des horaires")
+        #expect(stripFrames.last == "00 04 80 00 00 08 09 0b 31 ff 00 00 00 00 0f 3f")
         #expect(transport.writes.allSatisfy { $0.withResponse == ($0.id == strip) }, "la barre n'accepte que les écritures sans réponse")
         #expect(Set(transport.writes.map(\.characteristic)) == ["FFF3", "FF01"])
         #expect(await eventually { pauses.all.contains(.milliseconds(500)) && pauses.all.contains(.milliseconds(40)) })
@@ -58,7 +60,7 @@ struct BLEBridgeTests {
         add(strip, "zengge-lednetwf")
         for value in 1...100 { try devices.send(["type": "brightness", "value": .number(Double(value))], to: strip) }
         #expect(await eventually { transport.hex(strip).last?.contains("31 ff ff ff") == true })
-        #expect(transport.writes.count <= 3)
+        #expect(transport.writes.count <= 6)
     }
 
     @Test func reconnexionExponentielle() async {
@@ -113,7 +115,7 @@ struct BLEBridgeTests {
         transport.services = [GATTCharacteristic(service: "FFFF", uuid: "FF01", properties: ["writeWithoutResponse"])]
         bridge.start()
         add(strip, "zengge-lednetwf")
-        #expect(await eventually { transport.writes.count == 1 })
+        #expect(await eventually { !transport.writes.isEmpty })
         #expect(transport.writes.first?.withResponse == false)
     }
 

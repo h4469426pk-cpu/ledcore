@@ -20,8 +20,8 @@ struct EffectsPanel: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130))], spacing: 10) {
                     ForEach(model.engine.effects) { effect in
-                        EffectButton(name: effect.name, selected: lighting.running?.effect.id == effect.id) {
-                            if lighting.running?.effect.id == effect.id { lighting.stopEffect() } else { lighting.start(effect, speed: speed) }
+                        EffectButton(name: effect.name, selected: lighting.current?.effect.id == effect.id) {
+                            if lighting.current?.effect.id == effect.id { lighting.stopEffect() } else { lighting.start(effect, speed: speed) }
                         }
                     }
                 }
@@ -30,14 +30,14 @@ struct EffectsPanel: View {
             ForEach(drivers) { driver in HardwareEffects(driver: driver, lighting: lighting, speed: speed) }
         }
         .onAppear {
-            if let running = lighting.running { speed = running.speed }
+            if let running = lighting.current { speed = running.speed }
             else if case .effect(_, let value) = lighting.leader.look { speed = value }
         }
     }
 
     private func setSpeed(_ value: Double) {
         speed = value
-        if lighting.running != nil { return lighting.setSpeed(value) }
+        if lighting.current != nil { return lighting.setSpeed(value) }
         // Chaque modèle garde son propre effet, seule la vitesse change.
         for driver in drivers {
             let look = lighting.ready.first { $0.driverID == driver.id }.map { LightState($0.state).look }
@@ -58,7 +58,7 @@ private struct HardwareEffects: View {
     @State private var number = 1
 
     private var look: LightState.Look? {
-        guard lighting.running == nil else { return nil }
+        guard lighting.current == nil else { return nil }
         return lighting.targets.first { $0.driverID == driver.id }.map { LightState($0.state).look }
     }
     private var current: Int? { if case .effect(let id, _) = look { id } else { nil } }

@@ -38,6 +38,9 @@ nonisolated enum JSONValue: Codable, Equatable, Sendable {
     var number: Double? { if case .number(let v) = self { v } else { nil } }
     var string: String? { if case .string(let v) = self { v } else { nil } }
     var bool: Bool? { if case .bool(let v) = self { v } else { nil } }
+    func decoded<Value: Decodable>(_ type: Value.Type = Value.self) -> Value? {
+        (try? JSONEncoder().encode(self)).flatMap { try? JSONDecoder().decode(type, from: $0) }
+    }
 }
 
 nonisolated extension JSONValue: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, ExpressibleByBooleanLiteral,
@@ -60,13 +63,22 @@ nonisolated struct DriverInfo: Codable, Equatable, Identifiable, Sendable {
         var id: Int
         var name: String
     }
+    struct Schedules: Codable, Equatable, Sendable {
+        var slots: Int
+        var actions: [String]
+        var readable: Bool
+        var once: Bool
+    }
     var id: String
     var name: String
+    var icon: String?
     var gatt: GATT
     var commands: [String]
     var unverifiedCommands: [String]
     var effects: [Effect]
     var effectIdRange: [Int]
+    /// nil : cœur antérieur aux horaires.
+    var schedules: Schedules?
 }
 
 /// Une écriture BLE décidée par le cœur. Voir `Write` dans local-core-server/src/core/types.ts.

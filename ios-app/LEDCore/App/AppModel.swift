@@ -10,6 +10,7 @@ final class AppModel {
     let devices: DeviceController
     let server: HotReloadClient
     let lighting: LightingController
+    let home: HomeLayout
     let lab: LabModel
 
     private init() {
@@ -32,6 +33,7 @@ final class AppModel {
         devices = DeviceController(engine: engine, bridge: bridge, log: log)
         server = HotReloadClient(engine: engine, log: log, pairing: .load())
         lighting = LightingController(devices: devices)
+        home = HomeLayout(devices: devices)
         lab = LabModel(devices: devices, lighting: lighting, log: log)
         if let problem = engine.lastProblem { log.add(.error, problem) }
         #if targetEnvironment(simulator)

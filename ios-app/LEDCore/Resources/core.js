@@ -172,12 +172,14 @@ var LEDCore = (() => {
   var info = {
     id: "magic-light-bar",
     name: "Barre Magic Light",
+    icon: "lightbulb.led.wide.fill",
     gatt: { write: "FFF3", notify: "FFF4", writeType: "withoutResponse", minIntervalMs: 40 },
-    commands: ["connect", "syncClock", "power", "color", "brightness", "white", "effect", "raw"],
-    unverifiedCommands: [],
+    commands: ["connect", "syncClock", "power", "color", "brightness", "white", "effect", "setSchedule", "deleteSchedule", "resetSchedules", "raw"],
+    unverifiedCommands: ["setSchedule", "deleteSchedule", "resetSchedules"],
     // Les noms d'effets diffèrent d'un modèle MELK à l'autre : à établir avec le Labo.
     effects: [{ id: 1, name: "Effet 1" }],
-    effectIdRange: [0, 255]
+    effectIdRange: [0, 255],
+    schedules: { slots: 2, actions: ["on", "off"], readable: false, once: false }
   };
   function clock(now) {
     const { hour, minute, second, weekday } = clockFields(now);
@@ -196,12 +198,66 @@ var LEDCore = (() => {
     return { r: shift("r"), g: shift("g"), b: shift("b") };
   }
   var wake = (state) => state.power === false ? [power(true)] : [];
+  var ACTIONS = ["on", "off"];
+  var timer = (slot, hour = 0, minute = 0, days = 0) => write([126, 0, 130, hour, minute, 0, slot, days, 239], { verified: false });
+  function setSchedule(state, input, now) {
+    const slot = ACTIONS.findIndex((kind) => kind === input.action.kind);
+    if (slot < 0) throw new Error("La barre ne sait programmer que l’allumage et l’extinction");
+    const known = state.schedules ?? [];
+    if (input.slot !== slot && known.some((s) => s.slot === slot)) {
+      throw new Error(`La barre n’a qu’un horaire ${slot === 0 ? "d’allumage" : "d’extinction"} : modifiez celui qui existe`);
+    }
+    const days = clamp(input.days, 0, 127);
+    if (days === 0) throw new Error("Choisissez au moins un jour");
+    const next = {
+      slot,
+      enabled: input.enabled,
+      hour: clamp(input.hour, 0, 23),
+      minute: clamp(input.minute, 0, 59),
+      days,
+      date: null,
+      action: { kind: ACTIONS[slot] }
+    };
+    const moved = input.slot != null && input.slot !== slot;
+    return {
+      state: {
+        ...state,
+        clock: { setAt: now, driftSeconds: null },
+        schedules: [...known.filter((s) => s.slot !== slot && s.slot !== input.slot), next].sort((a, b) => a.slot - b.slot),
+        schedulesConfirmed: false
+      },
+      writes: [
+        write(clock(now)),
+        ...moved ? [timer(input.slot)] : [],
+        timer(slot, next.hour, next.minute, days | (next.enabled ? 128 : 0))
+      ]
+    };
+  }
   function encode(state, command) {
     switch (command.type) {
       case "connect":
-        return { state: { ...state, power: null }, writes: [write(clock(command.now), { delayAfterMs: 500 })] };
+        return {
+          state: {
+            ...state,
+            power: null,
+            lastPower: state.power ?? state.lastPower ?? null,
+            clock: { setAt: command.now, driftSeconds: null }
+          },
+          writes: [write(clock(command.now), { delayAfterMs: 500 })]
+        };
       case "syncClock":
-        return { state, writes: [write(clock(command.now))] };
+        return { state: { ...state, clock: { setAt: command.now, driftSeconds: null } }, writes: [write(clock(command.now))] };
+      case "setSchedule":
+        return setSchedule(state, command.schedule, command.now);
+      case "deleteSchedule": {
+        const slot = clamp(command.slot, 0, 1);
+        return {
+          state: { ...state, schedules: (state.schedules ?? []).filter((s) => s.slot !== slot), schedulesConfirmed: false },
+          writes: [timer(slot)]
+        };
+      }
+      case "resetSchedules":
+        return { state: { ...state, schedules: [], schedulesConfirmed: false }, writes: [timer(0), timer(1)] };
       case "power":
         return { state: { ...state, power: command.on }, writes: [power(command.on)] };
       case "color": {
@@ -280,11 +336,28 @@ var LEDCore = (() => {
   var info2 = {
     id: "zengge-lednetwf",
     name: "Ruban Zengge LEDnetWF",
+    icon: "light.strip.2.fill",
     gatt: { write: "FF01", notify: "FF02", writeType: "withResponse", minIntervalMs: 40 },
-    commands: ["connect", "syncClock", "query", "power", "color", "brightness", "white", "effect", "candle", "raw"],
+    commands: [
+      "connect",
+      "syncClock",
+      "query",
+      "power",
+      "color",
+      "brightness",
+      "white",
+      "effect",
+      "candle",
+      "readSchedules",
+      "setSchedule",
+      "deleteSchedule",
+      "resetSchedules",
+      "raw"
+    ],
     unverifiedCommands: [],
     effects: EFFECT_NAMES.map((name, i) => ({ id: FIRST_EFFECT + i, name })),
-    effectIdRange: [FIRST_EFFECT, LAST_EFFECT]
+    effectIdRange: [FIRST_EFFECT, LAST_EFFECT],
+    schedules: { slots: 6, actions: ["on", "off", "color", "effect"], readable: true, once: true }
   };
   function frame(seq, payload, read = false) {
     const length = payload.length + 1;
@@ -323,11 +396,109 @@ var LEDCore = (() => {
     return payload[0] === 56 ? `effect ${payload[1]}` : null;
   }
   var MAX_PENDING_ECHOES = 8;
+  function normalize(r, g, b) {
+    const peak = Math.max(r, g, b, 1);
+    const full = (v) => byte(v * 255 / peak);
+    return { rgb: { r: full(r), g: full(g), b: full(b) }, brightness: percent(peak / 255 * 100) };
+  }
+  var READ_STATE = [129, 138, 139];
+  var READ_CLOCK = [17, 26, 27, 15];
+  var READ_TABLE = [34, 42, 43, 15];
+  var SLOTS = 6;
+  var SLOT_SIZE = 14;
+  var YES = 240;
+  var NO = 15;
+  var STATIC_COLOR = 97;
+  var EMPTY_SLOT = [NO, ...Array(SLOT_SIZE - 1).fill(0)];
+  var clockPayload = (now) => {
+    const t = clockFields(now);
+    return [16, 20, t.year, t.month, t.day, t.hour, t.minute, t.second, t.weekday, 0, 15];
+  };
+  var tablePayload = (slots) => [33, ...slots.flat(), 0, 240];
+  var replace = (slots, slot, bytes) => slots.map((old, i) => i === slot ? bytes : old);
+  var isEmpty = (slot) => slot[0] !== YES && slot.slice(1).every((b) => b === 0);
+  function actionBytes(action, previous) {
+    switch (action.kind) {
+      case "on":
+        return [0, 0, 0, 0, 0, YES];
+      case "off":
+        return [0, 0, 0, 0, 0, NO];
+      case "color": {
+        const c = scale(action, percent(action.brightness));
+        return [STATIC_COLOR, c.r, c.g, c.b, 0, YES];
+      }
+      case "effect":
+        return [clamp(action.id, FIRST_EFFECT, LAST_EFFECT), speedToByte(percent(action.speed)), 0, 0, 0, YES];
+      case "other":
+        if (!previous) throw new Error("Action inconnue");
+        return previous.slice(8);
+    }
+  }
+  function slotBytes(input, now, previous) {
+    const [hour, minute, days] = [clamp(input.hour, 0, 23), clamp(input.minute, 0, 59), clamp(input.days, 0, 127)];
+    let date = [0, 0, 0];
+    if (days === 0) {
+      const next = new Date(now);
+      next.setHours(hour, minute, 0, 0);
+      if (next.getTime() <= now) next.setDate(next.getDate() + 1);
+      const t = clockFields(next.getTime());
+      date = [t.year, t.month, t.day];
+    }
+    return [input.enabled ? YES : NO, ...date, hour, minute, 0, days << 1, ...actionBytes(input.action, previous)];
+  }
+  function readSlot(bytes, slot) {
+    const [flag, year, month, day, hour, minute, , mask, mode, a, b, c] = bytes;
+    const two = (n) => String(n).padStart(2, "0");
+    const action = () => {
+      if (bytes[13] === NO) return { kind: "off" };
+      if (mode === 0) return { kind: "on" };
+      if (mode === STATIC_COLOR) {
+        const { rgb, brightness: brightness2 } = normalize(a, b, c);
+        return { kind: "color", ...rgb, brightness: brightness2 };
+      }
+      if (mode >= FIRST_EFFECT && mode <= LAST_EFFECT && a >= FASTEST && a <= SLOWEST) return { kind: "effect", id: mode, speed: byteToSpeed(a) };
+      return { kind: "other" };
+    };
+    return {
+      slot,
+      enabled: flag === YES,
+      hour,
+      minute,
+      days: mask >> 1,
+      date: year || month || day ? `20${two(year)}-${two(month)}-${two(day)}` : null,
+      action: action()
+    };
+  }
+  var readSlots = (slots) => slots.flatMap((bytes, slot) => isEmpty(bytes) ? [] : [readSlot(bytes, slot)]);
   function encode2(state, command) {
     const send = (next, payload, { read = false, coalesce = null } = {}) => ({
       state: { ...next, seq: state.seq + 1 & 255 },
       writes: [write(frame(state.seq, payload, read), { coalesce })]
     });
+    const sequence = (next, payloads) => ({
+      state: { ...next, seq: state.seq + payloads.length & 255 },
+      writes: payloads.map(([payload, read], i) => write(frame(state.seq + i, payload, read)))
+    });
+    const store = (slots, now) => sequence(
+      {
+        ...state,
+        slots,
+        schedules: readSlots(slots),
+        schedulesConfirmed: false,
+        pendingTables: (state.pendingTables ?? 0) + 1,
+        ...now === void 0 ? {} : { clock: { setAt: now, driftSeconds: null } }
+      },
+      [
+        ...now === void 0 ? [] : [[clockPayload(now), false]],
+        [tablePayload(slots), false],
+        [READ_TABLE, true],
+        ...now === void 0 ? [] : [[READ_CLOCK, true]]
+      ]
+    );
+    const known = () => {
+      if (!state.slots) throw new Error("Horaires de l’appareil pas encore lus : touchez « Relire »");
+      return state.slots;
+    };
     const show = (change) => {
       const next = { ...state, ...change, power: true };
       const payload = lookPayload(next);
@@ -337,13 +508,38 @@ var LEDCore = (() => {
     };
     switch (command.type) {
       case "connect":
-        return send({ ...state, power: null, pendingEchoes: [] }, [129, 138, 139], { read: true });
+        return sequence(
+          {
+            ...state,
+            power: null,
+            lastPower: state.power ?? state.lastPower ?? null,
+            pendingEchoes: [],
+            clock: { setAt: command.now, driftSeconds: null },
+            schedulesConfirmed: false,
+            pendingTables: 1,
+            partial: ""
+          },
+          [[READ_STATE, true], [clockPayload(command.now), false], [READ_CLOCK, true], [READ_TABLE, true]]
+        );
       case "query":
-        return send(state, [129, 138, 139], { read: true });
-      case "syncClock": {
-        const t = clockFields(command.now);
-        return send(state, [16, 20, t.year, t.month, t.day, t.hour, t.minute, t.second, t.weekday, 0, 15]);
+        return send(state, READ_STATE, { read: true });
+      case "syncClock":
+        return sequence(
+          { ...state, clock: { setAt: command.now, driftSeconds: null } },
+          [[clockPayload(command.now), false], [READ_CLOCK, true]]
+        );
+      case "readSchedules":
+        return sequence({ ...state, pendingTables: 1, partial: "" }, [[READ_TABLE, true]]);
+      case "setSchedule": {
+        const slots = known();
+        const slot = command.schedule.slot ?? slots.findIndex(isEmpty);
+        if (!slots[slot]) throw new Error(`Mémoire pleine : ${SLOTS} horaires au maximum, supprimez-en un`);
+        return store(replace(slots, slot, slotBytes(command.schedule, command.now, slots[slot])), command.now);
       }
+      case "deleteSchedule":
+        return store(replace(known(), clamp(command.slot, 0, SLOTS - 1), EMPTY_SLOT));
+      case "resetSchedules":
+        return store(Array(SLOTS).fill(EMPTY_SLOT));
       case "power":
         return send({ ...state, power: command.on }, [59, command.on ? 35 : 36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
       case "color":
@@ -374,10 +570,33 @@ var LEDCore = (() => {
         return { state, writes: [write(parseHex(command.hex), { verified: false })] };
     }
   }
-  function decode(state, bytes) {
-    const hex = /"payload":"((?:[0-9a-f]{2})+)"/i.exec(String.fromCharCode(...bytes))?.[1];
-    if (!hex) return null;
-    const p = parseHex(hex);
+  var PAYLOAD = /"payload":"((?:[0-9a-f]{2})+)"/i;
+  function decode(state, bytes, now = Date.now()) {
+    const text = String.fromCharCode(...bytes);
+    const whole = PAYLOAD.exec(text)?.[1];
+    if (whole) return interpret(state, parseHex(whole), now);
+    const start = text.indexOf('{"code"');
+    if (start >= 0) return { ...state, partial: text.slice(start) };
+    if (!state.partial) return null;
+    const piece = [5, 8].map((header) => text.slice(header)).find((rest) => /^[0-9a-f]*("\}?)?$/i.test(rest) && rest);
+    if (!piece) return null;
+    const joined = state.partial + piece;
+    const hex = PAYLOAD.exec(joined)?.[1];
+    if (!hex) return { ...state, partial: joined.length < 1024 ? joined : "" };
+    return interpret({ ...state, partial: "" }, parseHex(hex), now) ?? { ...state, partial: "" };
+  }
+  function interpret(state, p, now) {
+    if (p[0] === 15 && p[1] === 17 && p[2] === 20 && p.length >= 9) {
+      const device = new Date(2e3 + p[3], p[4] - 1, p[5], p[6], p[7], p[8]).getTime();
+      return { ...state, clock: { setAt: state.clock?.setAt ?? null, driftSeconds: Math.round((device - now) / 1e3) } };
+    }
+    if (p[0] === 15 && p[1] === 34) {
+      const slots = Array.from({ length: SLOTS }, (_, i) => p.slice(2 + i * SLOT_SIZE, 2 + (i + 1) * SLOT_SIZE));
+      if (slots.some((slot) => slot.length !== SLOT_SIZE || slot[0] !== YES && slot[0] !== NO)) return null;
+      const pendingTables = Math.max(0, (state.pendingTables ?? 1) - 1);
+      if (pendingTables > 0) return { ...state, pendingTables };
+      return { ...state, pendingTables, slots, schedules: readSlots(slots), schedulesConfirmed: true };
+    }
     if (p.length !== 14 || p[0] !== 129 || sum8(p.slice(0, 13)) !== p[13]) return null;
     const next = { ...state, power: p[2] === 35 ? true : p[2] === 36 ? false : state.power };
     const mode = p[3];
@@ -392,17 +611,10 @@ var LEDCore = (() => {
     }
     if (mode === 97) {
       const [r, g, b] = [p[6], p[7], p[8]];
-      const peak = Math.max(r, g, b);
       const sent = lookPayload(state);
       const unchanged = sent[0] === 49 && sent[1] === r && sent[2] === g && sent[3] === b;
-      if (unchanged || peak === 0) return next;
-      const full = (v) => byte(v * 255 / peak);
-      return {
-        ...next,
-        brightness: percent(peak / 255 * 100),
-        rgb: { r: full(r), g: full(g), b: full(b) },
-        look: { kind: "color" }
-      };
+      if (unchanged || r + g + b === 0) return next;
+      return { ...next, ...normalize(r, g, b), look: { kind: "color" } };
     }
     return next;
   }

@@ -77,12 +77,15 @@ nonisolated struct LightState: Equatable, Sendable {
 
     /// nil : inconnu tant que l'appareil n'a pas répondu ou reçu d'ordre.
     var power: Bool?
+    /// À afficher : le dernier état connu si l'appareil ne sait pas dire le sien.
+    var isOn: Bool
     var brightness: Double
     var rgb: RGBColor
     var look: Look
 
     init(_ state: JSONValue?) {
         power = state?["power"]?.bool
+        isOn = power ?? state?["lastPower"]?.bool ?? false
         brightness = state?["brightness"]?.number ?? 100
         let channel = { (key: String) in state?["rgb"]?[key]?.number ?? 255 }
         rgb = RGBColor(r: channel("r"), g: channel("g"), b: channel("b"))

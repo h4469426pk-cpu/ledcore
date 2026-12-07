@@ -3,19 +3,22 @@
  * Init, ON et effet viennent de reference/magiclight/test-barre.js, les autres trames des modèles MELK
  * d'elkbledom (MIT). Confirmées sur la barre (MELK-OC21) le 2026-12-07 : ON, OFF, couleur, luminosité, blancs, effet, vitesse.
  * La commande de blanc des autres MELK (`7e 06 05 02 …`) n'y donne pas de blanc : il est mélangé en RGB.
+ * Horaires (`7e 00 82 …`) : elkbledom (MIT), un allumage et une extinction, sans relecture possible. Pas encore confirmés ici.
  */
 import { byte, clamp, clockFields, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, parseHex, percent, write } from '../bytes.ts';
-import type { Command, DeviceState, Driver, DriverInfo, Encoded, RGB, Write } from '../types.ts';
+import type { Command, DeviceState, Driver, DriverInfo, Encoded, RGB, Schedule, ScheduleInput, Write } from '../types.ts';
 
 const info: DriverInfo = {
   id: 'magic-light-bar',
   name: 'Barre Magic Light',
+  icon: 'lightbulb.led.wide.fill',
   gatt: { write: 'FFF3', notify: 'FFF4', writeType: 'withoutResponse', minIntervalMs: 40 },
-  commands: ['connect', 'syncClock', 'power', 'color', 'brightness', 'white', 'effect', 'raw'],
-  unverifiedCommands: [],
+  commands: ['connect', 'syncClock', 'power', 'color', 'brightness', 'white', 'effect', 'setSchedule', 'deleteSchedule', 'resetSchedules', 'raw'],
+  unverifiedCommands: ['setSchedule', 'deleteSchedule', 'resetSchedules'],
   // Les noms d'effets diffèrent d'un modèle MELK à l'autre : à établir avec le Labo.
   effects: [{ id: 1, name: 'Effet 1' }],
   effectIdRange: [0, 255],
+  schedules: { slots: 2, actions: ['on', 'off'], readable: false, once: false },
 };
 
 /** `16 05 1e 02` dans le cmdInit d'origine = 22:05:30, mardi : c'est une mise à l'heure. */
@@ -51,12 +54,62 @@ function white(kelvin: number): RGB {
 /** Rien n'indique que la barre se rallume seule sur une couleur : on envoie ON si on la sait éteinte. */
 const wake = (state: DeviceState): Write[] => (state.power === false ? [power(true)] : []);
 
+/** Deux emplacements fixes : 0 allume, 1 éteint. Bit 7 des jours = activé, bit 0 = lundi. */
+const ACTIONS = ['on', 'off'] as const;
+const timer = (slot: number, hour = 0, minute = 0, days = 0): Write =>
+  write([0x7e, 0x00, 0x82, hour, minute, 0x00, slot, days, 0xef], { verified: false });
+
+function setSchedule(state: DeviceState, input: ScheduleInput, now: number): Encoded {
+  const slot = ACTIONS.findIndex((kind) => kind === input.action.kind);
+  if (slot < 0) throw new Error('La barre ne sait programmer que l’allumage et l’extinction');
+  const known = state.schedules ?? [];
+  if (input.slot !== slot && known.some((s) => s.slot === slot)) {
+    throw new Error(`La barre n’a qu’un horaire ${slot === 0 ? 'd’allumage' : 'd’extinction'} : modifiez celui qui existe`);
+  }
+  const days = clamp(input.days, 0, 0x7f);
+  if (days === 0) throw new Error('Choisissez au moins un jour');
+  const next: Schedule = {
+    slot, enabled: input.enabled, hour: clamp(input.hour, 0, 23), minute: clamp(input.minute, 0, 59), days, date: null,
+    action: { kind: ACTIONS[slot]! },
+  };
+  const moved = input.slot != null && input.slot !== slot;
+  return {
+    state: {
+      ...state,
+      clock: { setAt: now, driftSeconds: null },
+      schedules: [...known.filter((s) => s.slot !== slot && s.slot !== input.slot), next].sort((a, b) => a.slot - b.slot),
+      schedulesConfirmed: false,
+    },
+    writes: [
+      write(clock(now)), ...(moved ? [timer(input.slot!)] : []),
+      timer(slot, next.hour, next.minute, days | (next.enabled ? 0x80 : 0)),
+    ],
+  };
+}
+
 function encode(state: DeviceState, command: Command): Encoded {
   switch (command.type) {
     case 'connect':
-      return { state: { ...state, power: null }, writes: [write(clock(command.now), { delayAfterMs: 500 })] };
+      return {
+        state: {
+          ...state, power: null, lastPower: state.power ?? state.lastPower ?? null,
+          clock: { setAt: command.now, driftSeconds: null },
+        },
+        writes: [write(clock(command.now), { delayAfterMs: 500 })],
+      };
     case 'syncClock':
-      return { state, writes: [write(clock(command.now))] };
+      return { state: { ...state, clock: { setAt: command.now, driftSeconds: null } }, writes: [write(clock(command.now))] };
+    case 'setSchedule':
+      return setSchedule(state, command.schedule, command.now);
+    case 'deleteSchedule': {
+      const slot = clamp(command.slot, 0, 1);
+      return {
+        state: { ...state, schedules: (state.schedules ?? []).filter((s) => s.slot !== slot), schedulesConfirmed: false },
+        writes: [timer(slot)],
+      };
+    }
+    case 'resetSchedules':
+      return { state: { ...state, schedules: [], schedulesConfirmed: false }, writes: [timer(0), timer(1)] };
     case 'power':
       return { state: { ...state, power: command.on }, writes: [power(command.on)] };
     case 'color': {

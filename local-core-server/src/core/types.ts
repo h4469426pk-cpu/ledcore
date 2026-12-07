@@ -6,11 +6,43 @@ export type Look =
   | { kind: 'effect'; id: number; speed: number }
   | { kind: 'candle'; speed: number; amplitude: number };
 
+export type ScheduleAction =
+  | { kind: 'on' }
+  | { kind: 'off' }
+  | ({ kind: 'color'; brightness: number } & RGB)
+  | { kind: 'effect'; id: number; speed: number }
+  /** Écrite par une autre app, non reconnue : conservée telle quelle. */
+  | { kind: 'other' };
+
+/** Horaire gardé dans la mémoire du contrôleur : il s'exécute sans l'iPhone. */
+export interface Schedule {
+  slot: number;
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  /** Bit 0 = lundi … bit 6 = dimanche. 0 = une seule fois. */
+  days: number;
+  /** « AAAA-MM-JJ » pour un horaire unique. */
+  date: string | null;
+  action: ScheduleAction;
+}
+/** Sans `slot` : nouvel horaire. */
+export type ScheduleInput = Omit<Schedule, 'slot' | 'date'> & { slot?: number | null };
+
+export interface Clock {
+  /** Dernière mise à l'heure envoyée, ms epoch. */
+  setAt: number | null;
+  /** Écart relevé avec l'iPhone ; null tant que l'appareil n'a pas répondu. */
+  driftSeconds: number | null;
+}
+
 /** État sérialisable d'un appareil. L'app le conserve, il survit donc à un rechargement du cœur. */
 export interface DeviceState {
   seq: number;
   /** null = inconnu (pas encore lu ni commandé). */
   power: boolean | null;
+  /** Dernier état connu avant une reconnexion, pour l'affichage seulement. */
+  lastPower?: boolean | null;
   /** 1 à 100. */
   brightness: number;
   /** Couleur choisie, avant application de la luminosité. */
@@ -18,6 +50,17 @@ export interface DeviceState {
   look: Look;
   /** Apparences envoyées dont l'appareil n'a pas encore renvoyé l'écho, de la plus ancienne à la plus récente. */
   pendingEchoes?: string[];
+  clock?: Clock;
+  /** Absent : mémoire de l'appareil pas encore lue. */
+  schedules?: Schedule[];
+  /** true : relus dans l'appareil. false : seulement envoyés. */
+  schedulesConfirmed?: boolean;
+  /** Mémoire brute des horaires, réécrite en entier à chaque changement. */
+  slots?: number[][];
+  /** Lectures d'horaires demandées et pas encore reçues. */
+  pendingTables?: number;
+  /** Début d'une réponse reçue en plusieurs notifications. */
+  partial?: string;
 }
 
 /** Vitesses et luminosités en pourcentage (1 à 100, 100 = le plus rapide / le plus fort). `now` en ms epoch. */
@@ -31,6 +74,11 @@ export type Command =
   | { type: 'white'; kelvin: number }
   | { type: 'effect'; id: number; speed?: number; brightness?: number }
   | { type: 'candle'; speed?: number; brightness?: number; amplitude?: number }
+  | { type: 'readSchedules' }
+  | { type: 'setSchedule'; now: number; schedule: ScheduleInput }
+  | { type: 'deleteSchedule'; slot: number }
+  /** Vide toute la mémoire d'horaires, même si elle n'a pas pu être lue. */
+  | { type: 'resetSchedules' }
   | { type: 'raw'; hex: string };
 
 export interface Write {
@@ -69,6 +117,8 @@ export interface Match {
 export interface DriverInfo {
   id: string;
   name: string;
+  /** SF Symbol proposé par défaut. */
+  icon: string;
   gatt: {
     write: string;
     notify: string;
@@ -80,6 +130,14 @@ export interface DriverInfo {
   unverifiedCommands: Command['type'][];
   effects: { id: number; name: string }[];
   effectIdRange: [number, number];
+  schedules: {
+    slots: number;
+    actions: ScheduleAction['kind'][];
+    /** L'appareil peut renvoyer ses horaires. */
+    readable: boolean;
+    /** Accepte un horaire unique, sans jour de répétition. */
+    once: boolean;
+  };
 }
 
 export interface Driver {
@@ -87,5 +145,5 @@ export interface Driver {
   match(ad: Advertisement): Match | null;
   encode(state: DeviceState, command: Command): Encoded;
   /** Nouvel état, ou null si la notification n'est pas un état reconnu. */
-  decode(state: DeviceState, bytes: number[]): DeviceState | null;
+  decode(state: DeviceState, bytes: number[], now?: number): DeviceState | null;
 }

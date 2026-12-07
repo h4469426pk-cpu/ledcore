@@ -36,6 +36,10 @@ struct SettingsView: View {
                         Text("Caméléon : l'app prend la couleur de vos LED. La palette revient quand elles sont éteintes ou jouent un effet matériel.")
                     }
                     ServerSection(server: model.server, engine: model.engine)
+                    Section("Outils avancés") {
+                        NavigationLink { LabView(model: model) } label: { Label("Labo Reverse Engineering", systemImage: "testtube.2") }
+                        NavigationLink { ConsoleView(model: model) } label: { Label("Console de débogage", systemImage: "waveform.path.ecg") }
+                    }
                 }
                 .themedRows()
             }

@@ -4,29 +4,27 @@ struct LabView: View {
     let model: AppModel
 
     var body: some View {
-        NavigationStack {
-            List {
-                Group {
-                    TargetSection(model: model)
-                    if model.lab.target != nil {
-                        Section {
-                            NavigationLink { FuzzerView(model: model) } label: { Label("Fuzzer d'octets", systemImage: "dice") }
-                            NavigationLink { SnifferView(model: model) } label: { Label("Sniffer RX", systemImage: "ear") }
-                            if let id = model.lab.target, model.devices.device(id) != nil {
-                                NavigationLink { TestBenchView(model: model, id: id) } label: { Label("Banc d'essai du pilote", systemImage: "checklist") }
-                            }
+        List {
+            Group {
+                TargetSection(model: model)
+                if model.lab.target != nil {
+                    Section {
+                        NavigationLink { FuzzerView(model: model) } label: { Label("Fuzzer d'octets", systemImage: "dice") }
+                        NavigationLink { SnifferView(model: model) } label: { Label("Sniffer RX", systemImage: "ear") }
+                        if let id = model.lab.target, model.devices.device(id) != nil {
+                            NavigationLink { TestBenchView(model: model, id: id) } label: { Label("Banc d'essai du pilote", systemImage: "checklist") }
                         }
-                        FrameSection(lab: model.lab)
-                        GATTSections(model: model)
                     }
-                    PinnedSection(lab: model.lab)
+                    FrameSection(lab: model.lab)
+                    GATTSections(model: model)
                 }
-                .themedRows()
+                PinnedSection(lab: model.lab)
             }
-            .themedBackground()
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Labo BLE")
+            .themedRows()
         }
+        .themedBackground()
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Labo BLE")
     }
 }
 

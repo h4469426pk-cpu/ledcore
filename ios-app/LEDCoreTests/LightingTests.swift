@@ -28,19 +28,29 @@ struct LightingTests {
         #expect(await eventually { transport.hex(strip).last?.contains("31 00 ff 00") == true })
     }
 
-    @Test func choixDuGroupe() {
-        #expect(lighting.isEverything)
-        lighting.toggle(bar)
+    @Test func seulsLesAppareilsVisésRéagissent() {
+        lighting.setFocus([bar])
         #expect(lighting.targets.map(\.id) == [bar])
         lighting.send(RGBColor(r: 255, g: 0, b: 0))
         #expect(state(bar).rgb == RGBColor(r: 255, g: 0, b: 0))
         #expect(state(strip).rgb == .white)
-        lighting.toggle(strip)
-        #expect(lighting.isEverything)
-        lighting.toggle(strip)
-        #expect(LightingController(devices: devices, defaults: defaults).targets.map(\.id) == [strip], "choix conservé")
-        lighting.toggle(strip)
-        #expect(lighting.isEverything, "jamais de groupe vide")
+        lighting.send(["type": "power", "on": false], to: [strip])
+        #expect(state(strip).power == false && state(bar).power == true, "une tuile agit sans changer l'écran ouvert")
+        lighting.setFocus([])
+        lighting.send(RGBColor(r: 0, g: 0, b: 255))
+        #expect(state(bar).rgb == RGBColor(r: 255, g: 0, b: 0), "un groupe vide ne pilote rien")
+    }
+
+    @Test func lEffetContinueSurLesAutresAppareils() async {
+        lighting.start(devices.engine.effects[2])
+        lighting.send(["type": "power", "on": false], to: [strip])
+        #expect(lighting.running?.devices == [bar])
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(state(strip).power == false, "l'animation ne rallume pas l'appareil éteint")
+        lighting.setFocus([strip])
+        #expect(lighting.current == nil)
+        lighting.send(["type": "power", "on": false], to: [bar])
+        #expect(lighting.running == nil)
     }
 
     @Test func uneCommandePropreAuRubanNAtteintPasLaBarre() {
@@ -67,12 +77,11 @@ struct LightingTests {
     }
 
     @Test func uneScèneRetrouveChaqueRéglage() async {
-        lighting.toggle(bar)
+        lighting.setFocus([bar])
         lighting.send(["type": "white", "kelvin": 2000])
-        lighting.selectAll()
-        lighting.toggle(strip)
+        lighting.setFocus([strip])
         lighting.send(["type": "effect", "id": 0x26, "speed": 70])
-        lighting.selectAll()
+        lighting.setFocus(nil)
         lighting.saveScene(named: "Soirée")
         lighting.send(["type": "power", "on": false])
         let reloaded = LightingController(devices: devices, defaults: defaults)

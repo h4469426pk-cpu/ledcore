@@ -1,16 +1,15 @@
 import SwiftUI
 
 struct RootView: View {
-    enum Page: String { case control, console, lab, settings }
+    enum Page: String { case control, devices, settings }
 
     let model: AppModel
     @AppStorage("page") private var page = Page.control
 
     var body: some View {
         TabView(selection: $page) {
-            Tab("Pilotage", systemImage: "lightbulb.led.fill", value: .control) { DashboardView(model: model) }
-            Tab("Console", systemImage: "waveform.path.ecg", value: .console) { ConsoleView(model: model) }
-            Tab("Labo", systemImage: "testtube.2", value: .lab) { LabView(model: model) }
+            Tab("Pilotage", systemImage: "lightbulb.led.fill", value: .control) { DashboardView(model: model) { page = .devices } }
+            Tab("Appareils", systemImage: "dot.radiowaves.left.and.right", value: .devices) { DevicesView(model: model) }
             Tab("Réglages", systemImage: "gearshape.fill", value: .settings) { SettingsView(model: model) }
         }
         .modifier(AppTheme())

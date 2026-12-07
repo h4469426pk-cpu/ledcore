@@ -3,7 +3,11 @@ import Observation
 
 nonisolated struct SavedDevice: Codable, Equatable, Identifiable, Sendable {
     var id: UUID
+    /// Nom donné dans l'app. Le nom Bluetooth de l'appareil n'est jamais modifié.
     var name: String
+    var hardwareName: String?
+    /// SF Symbol choisi ; nil = celui du pilote.
+    var icon: String?
     var driverID: String
     var mac: String?
     /// État tenu par le cœur JS.
@@ -47,8 +51,8 @@ final class DeviceController {
 
     func add(_ discovery: Discovery, driverID: String) {
         let device = SavedDevice(
-            id: discovery.id, name: discovery.name ?? driver(driverID)?.name ?? "Appareil",
-            driverID: driverID, mac: engine.match(discovery)?.mac
+            id: discovery.id, name: driver(driverID)?.name ?? discovery.name ?? "Appareil",
+            hardwareName: discovery.name, driverID: driverID, mac: engine.match(discovery)?.mac
         )
         devices.removeAll { $0.id == device.id }
         devices.append(device)
@@ -63,9 +67,29 @@ final class DeviceController {
     }
 
     func rename(_ id: UUID, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let index = devices.firstIndex(where: { $0.id == id }), !name.isEmpty else { return }
         devices[index].name = name
         save()
+    }
+
+    func setIcon(_ id: UUID, _ icon: String) {
+        guard let index = devices.firstIndex(where: { $0.id == id }) else { return }
+        devices[index].icon = icon
+        save()
+    }
+
+    func icon(_ device: SavedDevice) -> String { device.icon ?? driver(device.driverID)?.icon ?? "lightbulb.led.fill" }
+
+    /// Connecté : signal mesuré sur la liaison, car l'appareil ne s'annonce plus. Sinon, sa dernière annonce.
+    func signal(_ id: UUID) -> Int? { bridge.links[id] == .ready ? bridge.metrics[id]?.rssi : bridge.discoveries[id]?.rssi }
+
+    /// Pour reconnaître un appareil parmi d'autres. Finit allumé.
+    func blink(_ id: UUID) async {
+        for on in [false, true, false, true] {
+            _ = try? send(["type": "power", "on": .bool(on)], to: id)
+            try? await Task.sleep(for: .milliseconds(600))
+        }
     }
 
     func connect(_ device: SavedDevice) {

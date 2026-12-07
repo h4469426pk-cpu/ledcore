@@ -60,7 +60,7 @@ struct TestBenchView: View {
                 Section {
                     LabeledContent("État", value: link.label)
                     LabeledContent("Pilote", value: driver.name)
-                    Button("Faire clignoter") { Task { await blink() } }.disabled(link != .ready)
+                    Button("Faire clignoter") { Task { await model.devices.blink(id) } }.disabled(link != .ready)
                 }
                 Section {
                     ForEach(steps(driver)) { step in row(step, driver).disabled(link != .ready) }
@@ -120,13 +120,6 @@ struct TestBenchView: View {
             sent[step.id] = try model.devices.send(step.command, to: id).map(\.bytes.hex)
             message = nil
         } catch { message = error.localizedDescription }
-    }
-
-    private func blink() async {
-        for on in [false, true, false, true] {
-            _ = try? model.devices.send(["type": "power", "on": .bool(on)], to: id)
-            try? await Task.sleep(for: .milliseconds(600))
-        }
     }
 
     private func upload(_ device: SavedDevice, _ driver: DriverInfo) async {
