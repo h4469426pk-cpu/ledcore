@@ -220,7 +220,7 @@ xcodebuild -project ios-app/LEDCore.xcodeproj -scheme LEDCore \
 - [x] Laboratoire et pilotes modifiables
 - [x] Widgets, Live Activity et raccourcis
 - [ ] App Apple Watch
-- [x] Wiki complet
+- [x] [Wiki Complet](https://github.com/h4469426pk-cpu/ledcore/wiki)
 
 ## Crédits et licence
 
