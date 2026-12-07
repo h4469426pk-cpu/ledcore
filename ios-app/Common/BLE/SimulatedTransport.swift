@@ -6,20 +6,27 @@ import Foundation
 final class SimulatedTransport: BLETransport {
     var onEvent: ((BLEEvent) -> Void)?
 
+    #if os(watchOS)
+    /// Comme en vrai, la montre ne donne pas les mêmes identifiants que l'iPhone.
+    private static let prefix = "10000000"
+    #else
+    private static let prefix = "00000000"
+    #endif
+
     /// Annonces relevées sur le matériel, adresses remplacées.
     static let devices = [
-        Discovery(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, name: "MELK-OC21   F2", rssi: -56, serviceUUIDs: []),
+        Discovery(id: UUID(uuidString: "\(prefix)-0000-4000-8000-000000000001")!, name: "MELK-OC21   F2", rssi: -56, serviceUUIDs: []),
         strip(2, rssi: -51), strip(3, rssi: -63),
         // Ceux du voisin.
         strip(4, rssi: -88), strip(5, rssi: -74),
-        Discovery(id: UUID(uuidString: "00000000-0000-4000-8000-000000000006")!, name: "Casque", rssi: -60, serviceUUIDs: []),
+        Discovery(id: UUID(uuidString: "\(prefix)-0000-4000-8000-000000000006")!, name: "Casque", rssi: -60, serviceUUIDs: []),
     ]
     /// Le premier ruban garde un horaire unique du 4 octobre 2025 à 16:58.
     private var tables: [UUID: [UInt8]] = [devices[1].id: [0xf0, 25, 10, 4, 16, 58, 0, 0, 0, 0, 0, 0, 0, 0xf0] + Array(repeating: [0x0f] + Array(repeating: 0, count: 13), count: 5).flatMap(\.self)]
     private var clocks: [UUID: [UInt8]] = [:]
     private static func strip(_ n: UInt8, rssi: Int) -> Discovery {
         Discovery(
-            id: UUID(uuidString: "00000000-0000-4000-8000-00000000000\(n)")!, name: "LEDnetWF02003300000\(n)", rssi: rssi, serviceUUIDs: [],
+            id: UUID(uuidString: "\(prefix)-0000-4000-8000-00000000000\(n)")!, name: "LEDnetWF02003300000\(n)", rssi: rssi, serviceUUIDs: [],
             manufacturerData: [0, 90, 84, 5, 2, 0, 0, 0, 0, n, 0, 51, 30, 10, 1, 16, 36, 97, 35, 1, 254, 0, 255, 0, 10, 0, 15, 0, 0]
         )
     }

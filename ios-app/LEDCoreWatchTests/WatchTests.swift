@@ -15,9 +15,12 @@ final class FakePhone: PhoneChannel {
     func request(_ data: Data) async throws -> Data {
         let request = try JSONDecoder().decode(WatchRequest.self, from: data)
         requests.append(request)
+        while holds { try await Task.sleep(for: .milliseconds(5)) }
         guard let answer else { throw CancellationError() }
         return try JSONEncoder().encode(answer(request))
     }
+    /// Laisse l'ordre en route jusqu'à `release`.
+    var holds = false
     func report(_ states: Data) { reports.append(try! JSONDecoder().decode(WatchStates.self, from: states)) }
     func send(_ config: WatchConfig) throws { onConfig(try JSONEncoder().encode(config)) }
 }
@@ -166,6 +169,44 @@ struct WatchTests {
         (late.acknowledged, late.date) = (report.date, 3)
         try await configure(late)
         #expect(!isOn(bar))
+    }
+
+    // MARK: Couronne
+
+    @Test func laCouronneNEnvoieQueLaDernièreValeur() async throws {
+        try await configure()
+        (phone.isReachable, phone.holds) = (true, true)
+        phone.answer = { request in WatchReply(states: Dictionary(uniqueKeysWithValues: request.orders.map { ($0.device, ["power": true]) })) }
+        let light = try #require(model.lights.first { $0.id == bar })
+        for level in 1...60 { model.sender.setBrightness(level, of: light) }
+        #expect(await eventually { phone.requests.count == 1 })
+        for level in (0...59).reversed() { model.sender.setBrightness(level, of: light) }
+        #expect(phone.requests.count == 1, "un seul envoi en cours")
+        phone.holds = false
+        #expect(await eventually { model.sender.isIdle([bar]) })
+        #expect(phone.requests.map { $0.orders[0].commands.last } == [["type": "brightness", "value": 1], off], "le premier cran part aussitôt, puis la fin du geste : 0 éteint")
+    }
+
+    @Test func unAppareilAbsentNeRetientPlusLesAutres() async throws {
+        try await configure()
+        phone.isReachable = true
+        phone.answer = { request in
+            let here = request.orders.map(\.device).filter { $0 != strip }
+            return WatchReply(failures: here.count < request.orders.count ? [strip: "absent"] : [:], states: Dictionary(uniqueKeysWithValues: here.map { ($0, ["power": true]) }))
+        }
+        let all = try #require(model.lights.first)
+        #expect(all.devices.count == 3)
+        model.sender.setPower(true, of: all)
+        #expect(await eventually { model.sender.isIdle([bar, strip, shelf]) })
+        #expect(model.sender.problem(all) == "Ruban : absent")
+        model.sender.setBrightness(30, of: all)
+        #expect(await eventually { phone.requests.count == 3 })
+        #expect(Set(phone.requests.dropFirst().map { $0.orders.map(\.device) }) == [[bar, shelf], [strip]])
+    }
+
+    @Test func couleurEtLuminositéEnAttenteSontToutesDeuxGardées() {
+        let red: JSONValue = ["type": "color", "r": 255, "g": 0, "b": 0], level: JSONValue = ["type": "brightness", "value": 5]
+        #expect([red, level, ["type": "white", "kelvin": 2000]].reduce([], LightSender.replace) == [level, ["type": "white", "kelvin": 2000]])
     }
 
     @Test func lAssociationSurvitEtResteUnique() {

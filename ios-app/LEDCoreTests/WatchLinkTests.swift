@@ -86,13 +86,14 @@ struct WatchLinkTests {
     }
 
     @Test func lesÉtatsDeLaMontreSontReprisEtConfirmés() throws {
-        let date = Date.now.timeIntervalSince1970
-        model.devices.connect(try #require(model.devices.device(strip)))
+        let date = Date.now.timeIntervalSince1970 - 5
         model.bridge.start()
+        model.devices.connectAll()
+        try model.devices.send(["type": "brightness", "value": 80], to: strip)
         let before = model.devices.device(strip)?.state
         watch.onStates(try JSONEncoder().encode(WatchStates(date: date, states: [bar: ["power": true], strip: ["power": true, "brightness": 3]])))
-        #expect(isOn(bar))
-        #expect(model.devices.device(strip)?.state == before, "connecté ici : l'iPhone en sait plus")
+        #expect(isOn(bar), "connectée, mais la barre ne dit jamais son état")
+        #expect(model.devices.device(strip)?.state == before, "réglé ici depuis")
         #expect(watch.configs.last?.acknowledged == date)
         // Arrivé en double ou en retard.
         watch.onStates(try JSONEncoder().encode(WatchStates(date: date - 1, states: [bar: ["power": false]])))

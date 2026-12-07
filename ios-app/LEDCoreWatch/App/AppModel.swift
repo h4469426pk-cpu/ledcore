@@ -17,6 +17,7 @@ final class AppModel {
     @ObservationIgnored let home: HomeLayout
     @ObservationIgnored let shortcuts: WatchRouter
     @ObservationIgnored let transport: MappedTransport
+    @ObservationIgnored let sender: LightSender
     /// L'iPhone a envoyé sa configuration au moins une fois.
     private(set) var isConfigured: Bool
 
@@ -41,6 +42,16 @@ final class AppModel {
         let transport = CoreBluetoothTransport()
         #endif
         self.init(transport: transport, store: store, phone: SystemPhoneChannel())
+        #if targetEnvironment(simulator)
+        // `-demo YES` au lancement : appareils fictifs déjà associés, sans iPhone.
+        if UserDefaults.standard.bool(forKey: "demo"), devices.devices.isEmpty {
+            devices.replace(zip(SimulatedTransport.devices, ["Barre bureau", "Ruban écran", "Ruban étagère"]).compactMap { discovery, name in
+                engine.match(discovery).map { SavedDevice(id: discovery.id, name: name, driverID: $0.driverId, mac: $0.mac) }
+            })
+            for device in devices.devices { self.transport.pair(device.id, with: device.id) }
+            isConfigured = true
+        }
+        #endif
     }
 
     init(
@@ -59,6 +70,7 @@ final class AppModel {
         home = HomeLayout(devices: devices, defaults: defaults)
         let local = ShortcutRunner(devices: devices, lighting: lighting, log: log, timeout: shortcutTimeout)
         shortcuts = WatchRouter(phone: phone, transport: mapped, devices: devices, local: local, defaults: defaults, patience: patience)
+        sender = LightSender(router: shortcuts, devices: devices)
         phone.onConfig = { [weak self] in self?.receive($0) }
     }
 
@@ -72,6 +84,24 @@ final class AppModel {
         devices.save()
         shortcuts.report()
     }
+
+    // MARK: Ce que montre l'écran
+
+    /// « Tout contrôler », puis groupes et appareils dans l'ordre de Pilotage.
+    var lights: [WatchLight] {
+        guard !devices.devices.isEmpty else { return [] }
+        let all = home.groups.first { $0.members == nil } ?? LightGroup(id: WatchLight.allID, name: "Tout contrôler", icon: "lightbulb.2.fill")
+        return [light(all)] + home.tiles.filter { $0.id != all.id }.compactMap { tile in
+            if let group = home.group(tile.id) { return light(group) }
+            return devices.device(tile.id).map { WatchLight(id: $0.id, name: $0.name, icon: devices.icon($0), devices: [$0]) }
+        }
+    }
+
+    private func light(_ group: LightGroup) -> WatchLight {
+        WatchLight(id: group.id, name: group.name, icon: group.icon, devices: group.members.map { ids in devices.devices.filter { ids.contains($0.id) } } ?? devices.devices)
+    }
+
+    var liveColor: RGBColor? { devices.devices.lazy.map(shortcuts.state).filter(\.isOn).compactMap(\.displayed).first }
 
     // MARK: Configuration reçue de l'iPhone
 

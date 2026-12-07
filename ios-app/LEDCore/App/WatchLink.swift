@@ -90,8 +90,8 @@ final class WatchLink {
         guard let report = try? JSONDecoder().decode(WatchStates.self, from: data),
               report.date > defaults.double(forKey: Self.acknowledgedKey) else { return }
         defaults.set(report.date, forKey: Self.acknowledgedKey)
-        // Un appareil connecté à l'iPhone a un état plus récent.
-        devices.adopt(report.states.filter { devices.bridge.links[$0.key] != .ready })
+        // Un ordre donné ici depuis, ou l'état annoncé par un ruban, est plus récent.
+        devices.adopt(report.states.filter { devices.changes[$0.key, default: 0] < report.date })
         publish()
     }
 }

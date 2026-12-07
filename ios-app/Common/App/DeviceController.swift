@@ -26,6 +26,8 @@ final class DeviceController {
     @ObservationIgnored private let defaults: UserDefaults
     /// Déconnectés à la main : revenir dans l'app ne les reconnecte pas.
     @ObservationIgnored private var released: Set<UUID> = []
+    /// Dernier ordre donné ici, ou dernier état annoncé par l'appareil.
+    @ObservationIgnored private(set) var changes: [UUID: Double] = [:]
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     private static let key = "devices"
 
@@ -140,6 +142,8 @@ final class DeviceController {
             // D'abord la file : si l'appareil est absent, l'état affiché ne doit pas changer.
             try bridge.enqueue(result.writes, to: id)
             devices[index].state = result.state
+            // L'ouverture de session et l'heure ne disent rien de l'éclairage.
+            if !["connect", "syncClock"].contains(command["type"]?.string) { changes[id] = Date.now.timeIntervalSince1970 }
             scheduleSave()
             return result.writes
         } catch {
@@ -154,6 +158,7 @@ final class DeviceController {
             guard let state = try engine.decode(driver: devices[index].driverID, state: devices[index].state, bytes: bytes)
             else { return }
             devices[index].state = state
+            changes[id] = Date.now.timeIntervalSince1970
             scheduleSave()
             purge(id, state)
         } catch {

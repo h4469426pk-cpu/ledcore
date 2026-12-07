@@ -19,6 +19,7 @@ final class WatchRouter {
 
     @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored private var inFlight: [UUID: Int] = [:]
+    @ObservationIgnored private var directQueue: Task<Void, Never>?
     @ObservationIgnored private var reporting: Task<Void, Never>?
     /// Appareils pilotés sans l'iPhone, et date du compte rendu qu'il n'a pas encore confirmé.
     @ObservationIgnored private var pending: [UUID: Double]
@@ -77,7 +78,8 @@ final class WatchRouter {
 
     // MARK: Chemins
 
-    private func attempt(_ orders: [Order]) async -> [UUID: String] {
+    /// Raison de l'échec, par appareil.
+    func attempt(_ orders: [Order]) async -> [UUID: String] {
         for (device, commands) in orders {
             inFlight[device.id, default: 0] += 1
             expected[device.id] = commands.reduce(expected[device.id] ?? device.state) { state, command in
@@ -110,6 +112,14 @@ final class WatchRouter {
             failures[device.id] = failures[device.id] ?? "iPhone injoignable, et appareil pas encore associé à la montre"
         }
         let direct = rest.filter { isPaired($0.device.id) }
+        guard !direct.isEmpty else { return failures }
+        // Un envoi à la fois : deux envois se disputeraient les liaisons.
+        // shortcut: un appareil absent retarde donc les autres de 5 s, à revoir si la montre tient plus de liaisons.
+        let previous = directQueue
+        let (finished, finish) = AsyncStream<Void>.makeStream()
+        directQueue = Task { for await _ in finished {} }
+        defer { finish.finish() }
+        await previous?.value
         for start in stride(from: 0, to: direct.count, by: Self.maxLinks) {
             let batch = Array(direct[start..<min(start + Self.maxLinks, direct.count)])
             makeRoom(for: batch.map(\.device.id))
@@ -121,7 +131,7 @@ final class WatchRouter {
                 pending[device.id] = Date.now.timeIntervalSince1970
             }
         }
-        if !direct.isEmpty { scheduleReport() }
+        scheduleReport()
         return failures
     }
 

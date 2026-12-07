@@ -80,7 +80,12 @@ struct ThemeManager: DynamicProperty {
     @Environment(\.liveColor) private var liveColor
     @Environment(\.colorScheme) private var scheme
 
+    #if os(watchOS)
+    /// La montre n'a pas d'apparence claire : Clair Cristal y garde seulement ses lueurs.
+    var isDark: Bool { true }
+    #else
     var isDark: Bool { (appearance.scheme ?? scheme) == .dark }
+    #endif
 
     private var accentRGB: RGBColor { (liveColor ?? palette.colors.0).readable(onDark: isDark) }
     var accent: Color { accentRGB.color }
@@ -115,6 +120,30 @@ struct ThemeManager: DynamicProperty {
     }
 }
 
+/// Caméléon : relève la couleur des LED deux fois par seconde, assez pour suivre un effet sans redessiner l'app à chaque trame.
+/// RGB Wave : une teinte par seconde, l'animation fait le reste.
+struct LiveColor: ViewModifier {
+    /// Couleur des LED allumées.
+    let source: () -> RGBColor?
+    @AppStorage("theme.chameleon") private var chameleon = false
+    @AppStorage("theme.wave") private var wave = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var color: RGBColor?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.liveColor, color)
+            .task(id: [chameleon, wave, reduceMotion]) {
+                while !Task.isCancelled {
+                    let next = wave ? Wave.color(.now) : chameleon ? source() : nil
+                    if next != color { withAnimation(wave ? .linear(duration: 1) : .smooth(duration: 0.5)) { color = next } }
+                    guard chameleon || wave, !(wave && reduceMotion) else { return }
+                    try? await Task.sleep(for: .milliseconds(wave ? 1000 : 500))
+                }
+            }
+    }
+}
+
 struct ThemeBackground: View {
     var theme = ThemeManager()
 
@@ -123,18 +152,23 @@ struct ThemeBackground: View {
             switch theme.appearance {
             case .oled: Color.black
             case .smoke: Color(white: 0.1)
-            case .crystal: Color(white: 0.97)
             #if os(watchOS)
-            case .system: Color(white: 0.1)
+            case .crystal, .system: Color(white: 0.13)
             #else
+            case .crystal: Color(white: 0.97)
             case .system: Color(.systemGroupedBackground)
             #endif
             }
             // Le noir absolu éteint les pixels : pas de lueur.
             if theme.appearance != .oled {
-                let strength = theme.isDark ? 0.4 : 0.3
-                RadialGradient(colors: [theme.glow.0.opacity(strength), .clear], center: .topLeading, startRadius: 0, endRadius: 460)
-                RadialGradient(colors: [theme.glow.1.opacity(strength), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 520)
+                #if os(watchOS)
+                // Petit écran : les titres passent sur les lueurs.
+                let strength = 0.35, radius = 170.0
+                #else
+                let strength = theme.isDark ? 0.4 : 0.3, radius = 460.0
+                #endif
+                RadialGradient(colors: [theme.glow.0.opacity(strength), .clear], center: .topLeading, startRadius: 0, endRadius: radius)
+                RadialGradient(colors: [theme.glow.1.opacity(strength), .clear], center: .bottomTrailing, startRadius: 0, endRadius: radius + 60)
             }
         }
         .ignoresSafeArea()
@@ -154,7 +188,13 @@ private struct Card: ViewModifier {
 
 private struct ThemedRows: ViewModifier {
     var theme = ThemeManager()
-    func body(content: Content) -> some View { content.listRowBackground(Rectangle().fill(theme.surface)) }
+    #if os(watchOS)
+    /// Chaque ligne y est une carte séparée.
+    private let shape = RoundedRectangle(cornerRadius: 18)
+    #else
+    private let shape = Rectangle()
+    #endif
+    func body(content: Content) -> some View { content.listRowBackground(shape.fill(theme.surface)) }
 }
 
 /// Bouton principal : le texte reste lisible même quand l'accent vient d'une LED jaune ou blanche.
