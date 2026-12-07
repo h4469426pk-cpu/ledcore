@@ -14,6 +14,8 @@ final class ShortcutRunner {
     /// App à l'écran : ses connexions lui appartiennent, un raccourci ne les ferme pas.
     var isForeground = false
 
+    /// Raison de ne pas toucher à un appareil, occupé par le Laboratoire.
+    var refusal: (UUID) -> String? = { _ in nil }
     /// `expected` est à jour, rien n'est encore envoyé.
     var onStart: () -> Void = {}
     /// Appareils servis, état enregistré.
@@ -23,7 +25,6 @@ final class ShortcutRunner {
 
     private let devices: DeviceController
     private let lighting: LightingController
-    private let lab: LabModel
     private let log: LogStore
     private let timeout: Duration
     /// Laisse partir une écriture sans réponse, qu'iOS jetterait en coupant la liaison.
@@ -35,10 +36,9 @@ final class ShortcutRunner {
     private var opened: Set<UUID> = []
     private var bridge: BLEBridge { devices.bridge }
 
-    init(devices: DeviceController, lighting: LightingController, lab: LabModel, log: LogStore, timeout: Duration) {
+    init(devices: DeviceController, lighting: LightingController, log: LogStore, timeout: Duration) {
         self.devices = devices
         self.lighting = lighting
-        self.lab = lab
         self.log = log
         self.timeout = timeout
     }
@@ -58,6 +58,26 @@ final class ShortcutRunner {
 
     /// Renvoie les problèmes des appareils en échec. Lève une erreur si aucun n'a obéi.
     func run(_ orders: [Order]) async throws -> [String] {
+        let failures = await attempt(orders)
+        try Task.checkCancellation()
+        return try Self.report(failures, orders)
+    }
+
+    static func report(_ failures: [UUID: String], _ orders: [Order]) throws -> [String] {
+        let problems = orders.compactMap { order in failures[order.device.id].map { "\(order.device.name) : \($0)" } }.sorted()
+        if problems.count == orders.count { throw ShortcutFailure(message: problems.joined(separator: "\n")) }
+        return problems
+    }
+
+    /// Lance l'animation d'une scène déjà appliquée. Elle est calculée ici : iOS la suspendrait avec l'app.
+    func play(_ scene: LightScene, on targets: [SavedDevice]) async -> Bool {
+        guard isForeground else { return false }
+        lighting.activate(scene, on: Set(targets.map(\.id)))
+        return true
+    }
+
+    /// Raison de l'échec, par appareil.
+    func attempt(_ orders: [Order]) async -> [UUID: String] {
         let deadline = ContinuousClock.now + timeout - linger
         lighting.leaveEffect(orders.filter { $0.commands.contains(where: Self.replacesEffect) }.map(\.device.id))
         let turn = UUID()
@@ -69,18 +89,16 @@ final class ShortcutRunner {
         }
         onStart()
         bridge.start()
-        let problems = await withTaskGroup(of: String?.self) { group in
-            for order in orders { group.addTask { await self.deliver(order, turn, by: deadline) } }
-            var problems: [String] = []
-            for await case let problem? in group { problems.append(problem) }
-            return problems
+        let failures = await withTaskGroup(of: (UUID, String?).self) { group in
+            for order in orders { group.addTask { (order.device.id, await self.deliver(order, turn, by: deadline)) } }
+            var failures: [UUID: String] = [:]
+            for await (id, failure) in group { failures[id] = failure }
+            return failures
         }
         // iOS peut suspendre l'app dès la fin du raccourci.
         devices.save()
         await onFinish()
-        try Task.checkCancellation()
-        if problems.count == orders.count { throw ShortcutFailure(message: problems.sorted().joined(separator: "\n")) }
-        return problems.sorted()
+        return failures
     }
 
     private static func replacesEffect(_ command: JSONValue) -> Bool {
@@ -94,7 +112,7 @@ final class ShortcutRunner {
             if turns[id]?.isEmpty != false { (turns[id], expected[id]) = (nil, nil) }
         }
         do {
-            if lab.phase != .idle, lab.target == id { throw ShortcutFailure(message: "fuzzer en cours") }
+            if let reason = refusal(id) { throw ShortcutFailure(message: reason) }
             acquire(order.device)
             defer { release(id) }
             try await wait(until: deadline) {
@@ -116,7 +134,7 @@ final class ShortcutRunner {
             return nil
         } catch {
             log.add(.error, device: id, "Raccourci : \(error.localizedDescription)")
-            return "\(order.device.name) : \(error.localizedDescription)"
+            return error.localizedDescription
         }
     }
 

@@ -34,7 +34,7 @@ const drivers = [strip, bar].map((manifest) => {
   return { format: 1, ...manifest, code };
 });
 
-const output = join(import.meta.dirname, '../ios-app/LEDCore/Resources');
+const output = join(import.meta.dirname, '../ios-app/Common/Resources');
 writeFileSync(join(output, 'core.js'), core);
 writeFileSync(join(output, 'drivers.json'), `${JSON.stringify(drivers, null, 2)}\n`);
 console.log(`core.js ${core.length} caractères, drivers.json : ${drivers.map((d) => d.id).join(', ')}`);

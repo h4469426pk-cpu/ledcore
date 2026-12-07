@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import UIKit
 @testable import LEDCore
 
 struct DriverTests {
@@ -174,6 +173,7 @@ struct DriverTests {
         #expect(matches("MELK-OC21   F2") == ["custom-1 certain", "\(bar) certain"], "le mot-clé le plus précis d'abord")
     }
 
+    #if os(iOS)
     @Test func laRecherchePorteSurNomMarqueEtMotsClés() throws {
         let library = try engine().library
         func found(_ search: String) -> [String] { library.filter { $0.answers(search) }.map(\.id) }
@@ -183,9 +183,11 @@ struct DriverTests {
         #expect(found("bledom") == [bar])
         #expect(found("xyz").isEmpty)
     }
+    #endif
 
     // MARK: App
 
+    #if os(iOS)
     @Test func lAppNeDemandePlusLeRéseauLocalEtDéclareSesIcônes() throws {
         let info = try #require(Bundle.main.infoDictionary)
         for key in ["NSLocalNetworkUsageDescription", "NSBonjourServices", "NSAppTransportSecurity"] { #expect(info[key] == nil) }
@@ -193,6 +195,7 @@ struct DriverTests {
         #expect(Set(icons.keys) == Set(AppIcon.allCases.compactMap(\.alternateName)))
         for icon in AppIcon.allCases { #expect(icon.image != nil, "\(icon.rawValue)") }
     }
+    #endif
 
     @Test func laVagueEstContinue() {
         let now = Date.now

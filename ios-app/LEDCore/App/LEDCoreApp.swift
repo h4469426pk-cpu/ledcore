@@ -6,6 +6,11 @@ struct LEDCoreApp: App {
     /// Les tests unitaires s'exécutent dans l'app : elle ne doit alors pas toucher au Bluetooth.
     private let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
+    init() {
+        // La montre peut réveiller l'app en arrière-plan, sans écran.
+        if !isTesting { AppModel.shared.watch.start() }
+    }
+
     var body: some Scene {
         WindowGroup {
             if isTesting { Text("Tests en cours") } else { RootView(model: .shared) }

@@ -124,7 +124,11 @@ struct ThemeBackground: View {
             case .oled: Color.black
             case .smoke: Color(white: 0.1)
             case .crystal: Color(white: 0.97)
+            #if os(watchOS)
+            case .system: Color(white: 0.1)
+            #else
             case .system: Color(.systemGroupedBackground)
+            #endif
             }
             // Le noir absolu éteint les pixels : pas de lueur.
             if theme.appearance != .oled {

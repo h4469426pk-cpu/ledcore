@@ -121,9 +121,11 @@ struct HomeTests {
         #expect(devices.bridge.links[strip] == .ready)
     }
 
+    #if os(iOS)
     @Test func lesIcônesExistent() {
         for icon in IconPicker.icons.map(\.symbol) + devices.engine.drivers.compactMap(\.icon) { #expect(UIImage(systemName: icon) != nil, "\(icon)") }
     }
+    #endif
 
     // MARK: Signal
 

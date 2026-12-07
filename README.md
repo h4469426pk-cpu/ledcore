@@ -185,12 +185,14 @@ L'app ne contient **aucun protocole LED en dur**. Chaque famille d'appareils est
 
 | Dossier | Contenu |
 |---|---|
-| `ios-app/LEDCore` | App iPhone : interface, moteur, Bluetooth |
+| `ios-app/LEDCore` | App iPhone |
+| `ios-app/LEDCoreWatch` | App Apple Watch |
+| `ios-app/Common` | Moteur, Bluetooth et pilotes, communs aux deux apps |
 | `ios-app/LEDCoreWidgets` | Widgets et Live Activity |
-| `ios-app/Shared` | Code commun à l'app et aux widgets |
-| `ios-app/LEDCoreTests` | Tests de l'app |
+| `ios-app/Shared` | Code commun aux apps et aux widgets |
+| `ios-app/QuickJS` | Moteur JavaScript de la montre |
+| `ios-app/CommonTests`, `LEDCoreTests`, `LEDCoreWatchTests` | Tests communs, de l'iPhone et de la montre |
 | `led-drivers` | Pilotes intégrés et noyau JavaScript, écrits en TypeScript |
-| `reference` | Notes et scripts ayant servi à comprendre les protocoles |
 
 **Pilotes** (Node.js 24 ou plus récent) :
 
@@ -206,6 +208,8 @@ npm run build   # régénère les fichiers JavaScript et JSON embarqués dans l'
 ```bash
 xcodebuild -project ios-app/LEDCore.xcodeproj -scheme LEDCore \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
+xcodebuild -project ios-app/LEDCore.xcodeproj -scheme "LEDCore Watch App" \
+  -destination 'platform=watchOS Simulator,name=Apple Watch SE 3 (44mm)' test
 ```
 
 ## Limites connues
@@ -227,5 +231,7 @@ xcodebuild -project ios-app/LEDCore.xcodeproj -scheme LEDCore \
 Projet créé par [h4469426pk-cpu](https://github.com/h4469426pk-cpu).
 
 LEDCore est distribué sous licence [GPL v3](LICENSE) : vous pouvez l'utiliser, le modifier et le partager. Si vous distribuez une version modifiée, publiez aussi son code sous la même licence.
+
+Sur Apple Watch, les pilotes sont exécutés par [QuickJS-ng](https://github.com/quickjs-ng/quickjs), sous licence [MIT](ios-app/QuickJS/QuickJS-LICENSE.txt).
 
 LEDCore est un projet indépendant, sans lien avec Geek Monkeys, Magic Light, ZENGGE ou Apple. Les marques citées appartiennent à leurs propriétaires.

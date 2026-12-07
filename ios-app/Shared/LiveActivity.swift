@@ -46,11 +46,6 @@ nonisolated struct LEDControlAttributes: ActivityAttributes {
     }
 }
 
-nonisolated extension Int {
-    /// Luminosité au palier suivant, sans jamais éteindre.
-    func stepped(_ step: Int) -> Int { step < 0 ? Swift.max(1, self + step) : self < step ? step : Swift.min(100, self + step) }
-}
-
 nonisolated struct LiveActivitySettings: Codable, Equatable, Sendable {
     enum Style: String, Codable, CaseIterable, Identifiable, Sendable {
         case flat, glass, oled, theme

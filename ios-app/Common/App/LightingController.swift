@@ -38,6 +38,17 @@ final class LightingController {
         if let data = try? JSONEncoder().encode(favorites) { defaults.set(data, forKey: "favorites") }
     }
 
+    /// Contenu reçu de l'iPhone, sur la montre.
+    func replace(scenes: [LightScene], favorites: [RGBColor]) {
+        if scenes != self.scenes {
+            self.scenes = scenes
+            storeScenes()
+        }
+        guard favorites != self.favorites else { return }
+        self.favorites = favorites
+        if let data = try? JSONEncoder().encode(favorites) { defaults.set(data, forKey: "favorites") }
+    }
+
     private func storeScenes() {
         if let data = try? JSONEncoder().encode(scenes) { defaults.set(data, forKey: "scenes") }
     }

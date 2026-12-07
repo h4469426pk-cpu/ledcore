@@ -80,6 +80,20 @@ final class DeviceController {
         save()
     }
 
+    /// Liste reçue de l'iPhone, sur la montre.
+    func replace(_ list: [SavedDevice]) {
+        for device in devices where !list.contains(where: { $0.id == device.id && $0.driverID == device.driverID }) { bridge.disconnect(device.id) }
+        guard list != devices else { return }
+        devices = list
+        save()
+    }
+
+    /// État transmis par l'autre appareil, iPhone ou montre, qui vient de piloter ces LED.
+    func adopt(_ states: [UUID: JSONValue]) {
+        for index in devices.indices { if let state = states[devices[index].id] { devices[index].state = state } }
+        save()
+    }
+
     func rename(_ id: UUID, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let index = devices.firstIndex(where: { $0.id == id }), !name.isEmpty else { return }

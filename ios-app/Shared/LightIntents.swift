@@ -145,7 +145,7 @@ struct ActivateLEDSceneIntent: AppIntent {
         #if WIDGETS
         return .result(dialog: try refusal())
         #else
-        let model = AppModel.current, runner = model.shortcuts
+        let runner = AppModel.current.shortcuts
         let targets = try runner.targets(devices?.map(\.id))
         let orders: [ShortcutRunner.Order]
         var animation: LightScene?
@@ -161,18 +161,23 @@ struct ActivateLEDSceneIntent: AppIntent {
         if orders.isEmpty { throw ShortcutFailure(message: "« \(scene.name) » ne concerne aucun des appareils choisis.") }
         let problems = try await runner.run(orders)
         guard let animation else { return .result(dialog: summary("\(scene.name) activé.", problems)) }
-        // L'animation est calculée par l'iPhone : iOS suspend l'app dès la fin du raccourci.
-        guard runner.isForeground else {
+        guard await runner.play(animation, on: targets) else {
             return .result(dialog: summary("\(scene.name) activé en couleur fixe : son animation demande LEDCore à l'écran.", problems))
         }
-        model.lighting.activate(animation, on: Set(targets.map(\.id)))
         return .result(dialog: summary("\(scene.name) activé.", problems))
         #endif
     }
 }
 
+nonisolated extension Int {
+    /// Luminosité au palier suivant, sans jamais éteindre.
+    func stepped(_ step: Int) -> Int { step < 0 ? Swift.max(1, self + step) : self < step ? step : Swift.min(100, self + step) }
+}
+
+#if os(iOS)
 // Avant iOS 27, seul ce protocole fait exécuter dans l'app l'action d'un widget. Il permet aussi d'y démarrer une Live Activity.
 extension SetLEDPowerIntent: LiveActivityIntent {}
 extension SetLEDColorIntent: LiveActivityIntent {}
 extension SetLEDBrightnessIntent: LiveActivityIntent {}
 extension ActivateLEDSceneIntent: LiveActivityIntent {}
+#endif

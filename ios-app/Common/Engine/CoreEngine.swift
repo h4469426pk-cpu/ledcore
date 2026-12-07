@@ -97,7 +97,9 @@ final class CoreEngine {
         refresh()
     }
 
-    /// Versions utilisées, pour les rapports.
+    /// Versions utilisées, dans l'ordre de la base.
+    var files: [DriverFile] { library.compactMap { active[$0.id]?.file } }
+    /// Les mêmes, pour les rapports.
     var fingerprints: [String: String] { active.mapValues(\.file.fingerprint) }
 
     // MARK: Reconnaissance
@@ -180,7 +182,7 @@ final class CoreEngine {
         }
     }
 
-    /// iOS ne sait pas interrompre un script : s'il fige l'app, une marque l'écarte du prochain lancement.
+    /// JavaScriptCore ne sait pas interrompre un script : s'il fige l'app, une marque l'écarte du prochain lancement.
     private func guarded<Result>(_ file: DriverFile, _ body: () throws -> Result) rethrows -> Result {
         if store.builtin(file.id) == file { return try body() }
         let alarm = Self.alarm(store.blockFlag(file.id), after: freezeLimit)

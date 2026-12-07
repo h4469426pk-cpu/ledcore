@@ -93,6 +93,13 @@ final class HomeLayout {
         change { _ in }
     }
 
+    /// Disposition reçue de l'iPhone, sur la montre.
+    func replace(groups: [LightGroup], tiles: [Tile]) {
+        guard groups != self.groups || tiles != saved else { return }
+        self.groups = groups
+        change { $0 = tiles }
+    }
+
     private func change(_ edit: (inout [Tile]) -> Void) {
         var next = tiles
         edit(&next)

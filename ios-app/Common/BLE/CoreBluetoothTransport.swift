@@ -30,7 +30,7 @@ final class CoreBluetoothTransport: NSObject, BLETransport {
         services[id] = service.flatMap { $0.isEmpty ? nil : CBUUID(string: $0) }
         guard let central, central.state == .poweredOn else { return }
         guard let peripheral = peripherals[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first else {
-            onEvent?(.disconnected(id, error: "Appareil inconnu de cet iPhone : relancez une recherche"))
+            onEvent?(.disconnected(id, error: "Appareil inconnu ici : relancez une recherche"))
             return
         }
         peripherals[id] = peripheral
