@@ -49,6 +49,7 @@
 		1EDC0E000000000000000065 /* LEDCore.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LEDCore.entitlements; sourceTree = "<group>"; };
 		1EDC0E000000000000000066 /* LEDCoreWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LEDCoreWidgets.entitlements; sourceTree = "<group>"; };
 		1EDC0E000000000000000067 /* LEDCoreWidgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "LEDCoreWidgets-Info.plist"; sourceTree = "<group>"; };
+		1EDC0E00000000000000006A /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -106,6 +107,7 @@
 				1EDC0E000000000000000065 /* LEDCore.entitlements */,
 				1EDC0E000000000000000067 /* LEDCoreWidgets-Info.plist */,
 				1EDC0E000000000000000066 /* LEDCoreWidgets.entitlements */,
+				1EDC0E00000000000000006A /* Signing.xcconfig */,
 				1EDC0E000000000000000002 /* LEDCore */,
 				1EDC0E000000000000000068 /* Shared */,
 				1EDC0E000000000000000069 /* LEDCoreWidgets */,
@@ -370,6 +372,7 @@
 		};
 		1EDC0E000000000000000054 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1EDC0E00000000000000006A /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -389,6 +392,7 @@
 		};
 		1EDC0E000000000000000055 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1EDC0E00000000000000006A /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
