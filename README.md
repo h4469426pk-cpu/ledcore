@@ -7,6 +7,7 @@ LEDCore remplace les applications fournies avec les éclairages LED bon marché.
 ![iOS 26+](https://img.shields.io/badge/iOS-26%2B-black)
 ![Swift 6](https://img.shields.io/badge/Swift-6-orange)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-blue)
+[![Licence GPL v3](https://img.shields.io/badge/licence-GPL%20v3-green)](LICENSE)
 
 <!--
   CAPTURES D'ÉCRAN
@@ -207,6 +208,6 @@ Projet créé par [h4469426pk-cpu](https://github.com/h4469426pk-cpu).
 
 Le protocole LEDnetWF a été compris grâce au travail d'Alexander Demin, dont les fichiers sont dans `reference/bouvens-lednetwf-46cc`, sous licence GPL v3. Ils servent de documentation et ne sont pas inclus dans l'app.
 
-La licence du reste du projet n'est pas encore choisie.
+LEDCore est distribué sous licence [GPL v3](LICENSE) : vous pouvez l'utiliser, le modifier et le partager. Si vous distribuez une version modifiée, publiez aussi son code sous la même licence.
 
 LEDCore est un projet indépendant, sans lien avec Geek Monkeys, Magic Light, ZENGGE ou Apple. Les marques citées appartiennent à leurs propriétaires.
