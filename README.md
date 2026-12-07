@@ -9,17 +9,11 @@ LEDCore remplace les applications fournies avec les éclairages LED bon marché.
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-blue)
 [![Licence GPL v3](https://img.shields.io/badge/licence-GPL%20v3-green)](LICENSE)
 
-<!--
-  CAPTURES D'ÉCRAN
-  1. Déposez vos images dans docs/screenshots/
-  2. Remplacez chaque « 📷 … » par la balise <img> en commentaire juste à côté.
--->
-
 <table>
   <tr>
-    <td align="center" width="33%"><br><br>📷 <em>Pilotage</em><br><br><br><!-- <img src="docs/screenshots/pilotage.png" width="240" alt="Onglet Pilotage"> --></td>
-    <td align="center" width="33%"><br><br>📷 <em>Réglage d'une LED</em><br><br><br><!-- <img src="docs/screenshots/couleur.png" width="240" alt="Réglage de la couleur"> --></td>
-    <td align="center" width="33%"><br><br>📷 <em>Écran verrouillé</em><br><br><br><!-- <img src="docs/screenshots/ecran-verrouille.png" width="240" alt="Live Activity sur l'écran verrouillé"> --></td>
+    <td align="center" width="33%"><img src="docs/screenshot/pilotage.png" width="240" alt="Onglet Pilotage, avec un groupe et plusieurs LED allumées"><br><em>Pilotage</em></td>
+    <td align="center" width="33%"><img src="docs/screenshot/reglage-led.png" width="240" alt="Roue des couleurs et curseur de luminosité"><br><em>Réglage d'une LED</em></td>
+    <td align="center" width="33%"><img src="docs/screenshot/screen-lock.png" width="240" alt="Live Activity sur l'écran verrouillé"><br><em>Écran verrouillé</em></td>
   </tr>
 </table>
 
@@ -50,9 +44,9 @@ Pour aller plus loin, consultez le [wiki](../../wiki).
 
 <table>
   <tr>
-    <td align="center" width="33%"><br><br>📷 <em>Effets</em><br><br><br><!-- <img src="docs/screenshots/effets.png" width="240" alt="Effets"> --></td>
-    <td align="center" width="33%"><br><br>📷 <em>Scènes</em><br><br><br><!-- <img src="docs/screenshots/scenes.png" width="240" alt="Scènes"> --></td>
-    <td align="center" width="33%"><br><br>📷 <em>Horaires</em><br><br><br><!-- <img src="docs/screenshots/horaires.png" width="240" alt="Horaires"> --></td>
+    <td align="center" width="33%"><img src="docs/screenshot/effets.png" width="240" alt="Effets synchronisés et effets de l'appareil"><br><em>Effets</em></td>
+    <td align="center" width="33%"><img src="docs/screenshot/scenes.png" width="240" alt="Scènes Lecture, Cinéma, Cyber, Vague et Nuit"><br><em>Scènes</em></td>
+    <td align="center" width="33%"><img src="docs/screenshot/alarme.png" width="240" alt="Horloge interne et horaires programmés"><br><em>Horaires</em></td>
   </tr>
 </table>
 
@@ -64,9 +58,8 @@ Pour aller plus loin, consultez le [wiki](../../wiki).
 
 <table>
   <tr>
-    <td align="center" width="33%"><br><br>📷 <em>Widgets</em><br><br><br><!-- <img src="docs/screenshots/widgets.png" width="240" alt="Widgets"> --></td>
-    <td align="center" width="33%"><br><br>📷 <em>Dynamic Island</em><br><br><br><!-- <img src="docs/screenshots/dynamic-island.png" width="240" alt="Dynamic Island"> --></td>
-    <td align="center" width="33%"><br><br>📷 <em>Raccourcis</em><br><br><br><!-- <img src="docs/screenshots/raccourcis.png" width="240" alt="Raccourcis"> --></td>
+    <td align="center" width="50%"><img src="docs/screenshot/widgets.png" width="240" alt="Grand et moyen widgets sur l'écran d'accueil"><br><em>Widgets</em></td>
+    <td align="center" width="50%"><img src="docs/screenshot/raccourci.png" width="240" alt="Actions LEDCore dans l'app Raccourcis"><br><em>Raccourcis</em></td>
   </tr>
 </table>
 
@@ -79,8 +72,8 @@ Pour aller plus loin, consultez le [wiki](../../wiki).
 
 <table>
   <tr>
-    <td align="center" width="50%"><br><br>📷 <em>Apparence</em><br><br><br><!-- <img src="docs/screenshots/apparence.png" width="240" alt="Réglages d'apparence"> --></td>
-    <td align="center" width="50%"><br><br>📷 <em>Réglages de la Live Activity</em><br><br><br><!-- <img src="docs/screenshots/live-activity.png" width="240" alt="Réglages de la Live Activity"> --></td>
+    <td align="center" width="50%"><img src="docs/screenshot/apparence.png" width="240" alt="Réglages d'apparence avec aperçu"><br><em>Apparence</em></td>
+    <td align="center" width="50%"><img src="docs/screenshot/live-dynamic-island.png" width="240" alt="Réglages de la Live Activity avec aperçu"><br><em>Live Activity et Dynamic Island</em></td>
   </tr>
 </table>
 
@@ -95,9 +88,10 @@ Le **Laboratoire** sert à comprendre une LED inconnue et à en faire un pilote,
 
 <table>
   <tr>
-    <td align="center" width="33%"><br><br>📷 <em>Explorer</em><br><br><br><!-- <img src="docs/screenshots/explorer.png" width="240" alt="Laboratoire, Explorer"> --></td>
-    <td align="center" width="33%"><br><br>📷 <em>Construire</em><br><br><br><!-- <img src="docs/screenshots/construire.png" width="240" alt="Laboratoire, Construire"> --></td>
-    <td align="center" width="33%"><br><br>📷 <em>Pilotes</em><br><br><br><!-- <img src="docs/screenshots/pilotes.png" width="240" alt="Liste des pilotes"> --></td>
+    <td align="center" width="25%"><img src="docs/screenshot/explorer.png" width="240" alt="Laboratoire, étape Explorer"><br><em>Explorer</em></td>
+    <td align="center" width="25%"><img src="docs/screenshot/construct.png" width="240" alt="Laboratoire, étape Construire"><br><em>Construire</em></td>
+    <td align="center" width="25%"><img src="docs/screenshot/fuzzer.png" width="240" alt="Laboratoire, étape Fuzzer"><br><em>Fuzzer</em></td>
+    <td align="center" width="25%"><img src="docs/screenshot/pilotes.png" width="240" alt="Liste des pilotes Bluetooth"><br><em>Pilotes</em></td>
   </tr>
 </table>
 
