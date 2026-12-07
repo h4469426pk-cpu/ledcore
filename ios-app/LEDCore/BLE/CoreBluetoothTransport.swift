@@ -42,12 +42,22 @@ final class CoreBluetoothTransport: NSObject, BLETransport {
         central.cancelPeripheralConnection(peripheral)
     }
 
-    func subscribe(_ id: UUID, characteristic: String) {
+    func subscribe(_ id: UUID, characteristic: String, enabled: Bool) {
         guard let (peripheral, target) = find(id, characteristic) else {
-            onEvent?(.subscribed(id, error: "\(characteristic) introuvable"))
+            onEvent?(.subscribed(id, characteristic: characteristic, enabled: false, error: "\(characteristic) introuvable"))
             return
         }
-        peripheral.setNotifyValue(true, for: target)
+        peripheral.setNotifyValue(enabled, for: target)
+    }
+
+    func read(_ id: UUID, characteristic: String) {
+        guard let (peripheral, target) = find(id, characteristic) else { return }
+        peripheral.readValue(for: target)
+    }
+
+    func readRSSI(_ id: UUID) {
+        guard let peripheral = peripherals[id], peripheral.state == .connected else { return }
+        peripheral.readRSSI()
     }
 
     func write(_ bytes: [UInt8], to id: UUID, characteristic: String, withResponse: Bool) {
@@ -175,7 +185,14 @@ extension CoreBluetoothTransport: CBPeripheralDelegate {
     func peripheral(
         _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: (any Error)?
     ) {
-        onEvent?(.subscribed(peripheral.identifier, error: error?.localizedDescription))
+        onEvent?(.subscribed(
+            peripheral.identifier, characteristic: characteristic.uuid.uuidString, enabled: characteristic.isNotifying,
+            error: error?.localizedDescription
+        ))
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: (any Error)?) {
+        if error == nil { onEvent?(.rssi(peripheral.identifier, RSSI.intValue)) }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {

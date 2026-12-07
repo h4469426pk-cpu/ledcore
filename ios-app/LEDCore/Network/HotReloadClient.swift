@@ -208,7 +208,11 @@ final class HotReloadClient {
     func upload(_ value: some Encodable, to path: String) async throws -> String {
         guard let server, let pairing else { throw Failure(message: "Mac non connecté") }
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        // Les millisecondes comptent pour relier une trame à une réaction.
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        }
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let body = try encoder.encode(value)
         let (data, response) = try await session.data(for: request(server, "POST", path, body: body, pairing: pairing))

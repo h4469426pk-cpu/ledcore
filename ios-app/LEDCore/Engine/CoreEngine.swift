@@ -5,6 +5,7 @@ import Observation
 @Observable
 final class CoreEngine {
     private(set) var drivers: [DriverInfo] = []
+    private(set) var effects: [SoftwareEffect] = []
     /// nil = bundle de secours embarqué dans l'app.
     private(set) var active: CoreManifest?
     private(set) var lastProblem: String?
@@ -12,6 +13,7 @@ final class CoreEngine {
     @ObservationIgnored private let store: BundleStore
     @ObservationIgnored private let host: CoreHost
     @ObservationIgnored private var runtime: CoreRuntime?
+    @ObservationIgnored private var code = ""
 
     init(store: BundleStore, host: CoreHost) {
         self.store = store
@@ -45,7 +47,9 @@ final class CoreEngine {
     private func load(_ code: String, _ manifest: CoreManifest?) throws {
         let next = try CoreRuntime(code: code, host: host)
         runtime = next
+        self.code = code
         drivers = next.drivers
+        effects = next.effects
         active = manifest
     }
 
@@ -110,6 +114,21 @@ final class CoreEngine {
 
     func decode(driver: String, state: JSONValue?, bytes: [UInt8]) throws -> JSONValue? {
         try call("decode", [.string(driver), state ?? .null, .array(bytes.map { .number(Double($0)) })])
+    }
+
+    func render(_ effect: String, phase: Double, rgb: RGBColor, index: Int, count: Int) throws -> RGBColor {
+        try call("renderEffect", [.string(effect), [
+            "phase": .number(phase), "rgb": rgb.json, "index": .number(Double(index)), "count": .number(Double(count)),
+        ]])
+    }
+
+    /// Outils du Labo. Contexte jetable : une faute dans un checksum saisi à la main ne doit ni bloquer l'app,
+    /// ni être prise pour un bug du bundle et déclencher un retour arrière.
+    func lab<Result: Decodable & Sendable>(_ tool: String, _ arguments: [JSONValue]) async throws -> Result {
+        let code = code
+        return try await CoreRuntime.sandboxed(timeout: 3, onTimeout: .script(name: "Timeout", message: "Le script ne répond pas")) {
+            try CoreRuntime(code: code, host: .inert).call("lab.\(tool)", arguments)
+        }
     }
 
     /// Un bug du bundle téléchargé déclenche le retour arrière, puis l'appel est refait une fois.

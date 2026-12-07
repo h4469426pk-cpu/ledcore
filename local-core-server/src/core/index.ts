@@ -34,3 +34,4 @@ export const decode = (driverId: string, state: DeviceState | null, bytes: numbe
 export const lab = { applyChecksum, planFuzz };
 export { initialState };
 export { selfTest } from './self-test.ts';
+export { renderEffect, softwareEffects } from './software-effects.ts';

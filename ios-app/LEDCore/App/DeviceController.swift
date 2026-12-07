@@ -31,7 +31,11 @@ final class DeviceController {
         bridge.onReady = { [weak self] id in
             _ = try? self?.send(["type": "connect", "now": Self.now], to: id)
         }
-        bridge.onReceive = { [weak self] id, _, bytes in self?.receive(bytes, from: id) }
+        bridge.onReceive = { [weak self] id, characteristic, bytes in
+            // Le Labo peut écouter d'autres canaux : le pilote ne connaît que le sien.
+            guard let self, let device = device(id), driver(device.driverID)?.gatt.notify == characteristic else { return }
+            receive(bytes, from: id)
+        }
     }
 
     static var now: JSONValue { .number((Date.now.timeIntervalSince1970 * 1000).rounded()) }
@@ -58,7 +62,13 @@ final class DeviceController {
         save()
     }
 
-    private func connect(_ device: SavedDevice) {
+    func rename(_ id: UUID, to name: String) {
+        guard let index = devices.firstIndex(where: { $0.id == id }), !name.isEmpty else { return }
+        devices[index].name = name
+        save()
+    }
+
+    func connect(_ device: SavedDevice) {
         guard let driver = driver(device.driverID) else {
             log.add(.error, device: device.id, "Pilote \(device.driverID) absent du cœur actif")
             return

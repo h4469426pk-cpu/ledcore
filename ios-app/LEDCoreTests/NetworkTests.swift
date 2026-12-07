@@ -60,6 +60,8 @@ struct NetworkTests {
         #expect(engine.active != nil, "\(client.status) \(log.entries.map(\.text))")
         let file = try await client.upload(["reactions": ["essai"]], to: "/api/re/export")
         #expect(file.hasPrefix("re/"))
+        let journal = try await client.upload(["entries": log.entries], to: "/api/logs/upload")
+        #expect(journal.hasPrefix("logs/"))
 
         if Self.environment["LEDCORE_EXPECT_RELOAD"] != nil {
             let first = engine.activeSHA256

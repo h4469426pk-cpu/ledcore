@@ -9,6 +9,8 @@ final class AppModel {
     let bridge: BLEBridge
     let devices: DeviceController
     let server: HotReloadClient
+    let lighting: LightingController
+    let lab: LabModel
 
     private init() {
         guard let url = Bundle.main.url(forResource: "core", withExtension: "js"), let embedded = try? Data(contentsOf: url)
@@ -19,12 +21,28 @@ final class AppModel {
         } catch {
             fatalError("Stockage de l'app inaccessible : \(error)")
         }
-        let bridge = BLEBridge(transport: CoreBluetoothTransport(), log: log)
+        #if targetEnvironment(simulator)
+        let transport = SimulatedTransport()
+        #else
+        let transport = CoreBluetoothTransport()
+        #endif
+        let bridge = BLEBridge(transport: transport, log: log)
         self.bridge = bridge
         engine = CoreEngine(store: store, host: .live(bridge: bridge, log: log))
         devices = DeviceController(engine: engine, bridge: bridge, log: log)
         server = HotReloadClient(engine: engine, log: log, pairing: .load())
+        lighting = LightingController(devices: devices)
+        lab = LabModel(devices: devices, lighting: lighting, log: log)
         if let problem = engine.lastProblem { log.add(.error, problem) }
+        #if targetEnvironment(simulator)
+        // `-demo YES` au lancement : les appareils fictifs sont déjà enregistrés.
+        if UserDefaults.standard.bool(forKey: "demo"), devices.devices.isEmpty {
+            for (discovery, name) in zip(SimulatedTransport.devices, ["Barre bureau", "Ruban écran", "Ruban étagère"]) {
+                if let match = engine.match(discovery) { devices.add(discovery, driverID: match.driverId) }
+                devices.rename(discovery.id, to: name)
+            }
+        }
+        #endif
     }
 }
 

@@ -27,7 +27,9 @@ var LEDCore = (() => {
     initialState: () => initialState,
     lab: () => lab,
     match: () => match,
-    selfTest: () => selfTest
+    renderEffect: () => renderEffect,
+    selfTest: () => selfTest,
+    softwareEffects: () => softwareEffects
   });
 
   // bytes.ts
@@ -450,6 +452,39 @@ var LEDCore = (() => {
     );
     check("fuzzer", "01 02 | 01 00", () => planFuzz({ base: "01 00", indices: [1], mode: { kind: "list", values: [2] }, delayMs: 100 }).map((step) => toHex(step.bytes)).join(" | "));
     return { ok: failures.length === 0, failures };
+  }
+
+  // software-effects.ts
+  var softwareEffects = [
+    { id: "breathe", name: "Respiration", usesColor: true, slowestMs: 12e3, fastestMs: 1500 },
+    { id: "rainbow", name: "Arc-en-ciel", usesColor: false, slowestMs: 6e4, fastestMs: 3e3 },
+    { id: "wave", name: "Vague", usesColor: false, slowestMs: 6e4, fastestMs: 3e3 },
+    { id: "fire", name: "Feu", usesColor: false, slowestMs: 8e3, fastestMs: 1500 }
+  ];
+  var wave = (cycles) => Math.sin(cycles * 2 * Math.PI);
+  function hue(turns) {
+    const channel = (offset) => {
+      const k = ((turns + offset) % 1 + 1) % 1;
+      return byte(255 * Math.min(1, Math.max(0, Math.abs(k * 6 - 3) - 1)));
+    };
+    return { r: channel(0), g: channel(2 / 3), b: channel(1 / 3) };
+  }
+  function renderEffect(id, { phase, rgb, index: index2, count }) {
+    switch (id) {
+      case "breathe":
+        return scale(rgb, 52.5 - 47.5 * Math.cos(phase * 2 * Math.PI));
+      // 5 à 100 %, jamais éteint
+      case "rainbow":
+        return hue(phase);
+      case "wave":
+        return hue(phase + index2 / Math.max(1, count));
+      case "fire": {
+        const level = 0.65 + 0.2 * wave(3 * phase + index2 * 0.37) + 0.15 * wave(4.1 * phase + index2 * 0.71);
+        return { r: byte(255 * level), g: byte(95 * level * level), b: byte(8 * level) };
+      }
+      default:
+        throw new Error(`Effet inconnu : ${id}`);
+    }
   }
 
   // index.ts

@@ -8,7 +8,7 @@ struct LEDCoreApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if isTesting { Text("Tests en cours") } else { HomeView(model: .shared) }
+            if isTesting { Text("Tests en cours") } else { RootView(model: .shared) }
         }
         .onChange(of: phase) { _, phase in
             guard !isTesting else { return }
@@ -19,6 +19,9 @@ struct LEDCoreApp: App {
                 model.devices.connectAll()
                 model.server.start()
             case .background:
+                // iOS suspend l'app : rien ne doit rester à moitié envoyé.
+                model.lab.stop()
+                model.lighting.stopEffect()
                 model.bridge.setScanning(false)
                 model.devices.save()
                 model.server.stop()

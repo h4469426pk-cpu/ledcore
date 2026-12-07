@@ -43,6 +43,7 @@ nonisolated final class CoreRuntime {
     static let supportedAPI = 1
 
     let drivers: [DriverInfo]
+    let effects: [SoftwareEffect]
     private let context: JSContext
     private let invoke: JSValue
     private var timers: [Int: DispatchWorkItem] = [:]
@@ -77,6 +78,9 @@ nonisolated final class CoreRuntime {
         guard test.ok else { throw CoreError.invalidBundle(test.failures.joined(separator: " ; ")) }
         drivers = try Self.call(invoke, context, "drivers", [])
         guard !drivers.isEmpty else { throw CoreError.invalidBundle("aucun pilote") }
+
+        // Absents des bundles antérieurs au Jalon 3.
+        effects = (try? Self.call(invoke, context, "softwareEffects", [])) ?? []
 
         install(host, on: bridge)
     }
@@ -169,30 +173,33 @@ nonisolated final class CoreRuntime {
 
     // MARK: Sandbox
 
-    /// Essaie le bundle dans un contexte jetable, hors du thread principal.
-    /// shortcut: iOS ne permet pas d'interrompre un script, une boucle infinie garde donc un thread occupé
-    /// jusqu'à la fermeture de l'app. Le serveur l'écarte déjà avant publication.
     static func validate(_ code: String, timeout: TimeInterval = 3) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+        try await sandboxed(timeout: timeout, onTimeout: .invalidBundle("ne répond pas")) {
+            _ = try CoreRuntime(code: code, host: .inert)
+        }
+    }
+
+    /// Exécute du JS pas encore digne de confiance dans un contexte jetable, hors du thread principal.
+    /// shortcut: iOS ne permet pas d'interrompre un script, une boucle infinie garde donc un thread occupé
+    /// jusqu'à la fermeture de l'app. Le serveur écarte déjà ces bundles ; le Labo n'exécute un script que sur demande.
+    static func sandboxed<Value: Sendable>(
+        timeout: TimeInterval, onTimeout: CoreError, _ body: @escaping @Sendable () throws -> Value
+    ) async throws -> Value {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Value, any Error>) in
             let pending = PendingResult(continuation)
             Thread.detachNewThread {
-                do {
-                    _ = try CoreRuntime(code: code, host: .inert)
-                    pending.finish(.success(()))
-                } catch {
-                    pending.finish(.failure(error))
-                }
+                pending.finish(Result { try body() })
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                pending.finish(.failure(CoreError.invalidBundle("ne répond pas")))
+                pending.finish(.failure(onTimeout))
             }
         }
     }
 
-    private final class PendingResult: Sendable {
-        private let continuation: Mutex<CheckedContinuation<Void, any Error>?>
-        init(_ continuation: CheckedContinuation<Void, any Error>) { self.continuation = Mutex(continuation) }
-        func finish(_ result: Result<Void, any Error>) {
+    private final class PendingResult<Value: Sendable>: Sendable {
+        private let continuation: Mutex<CheckedContinuation<Value, any Error>?>
+        init(_ continuation: CheckedContinuation<Value, any Error>) { self.continuation = Mutex(continuation) }
+        func finish(_ result: Result<Value, any Error>) {
             let waiting = continuation.withLock { value in
                 defer { value = nil }
                 return value

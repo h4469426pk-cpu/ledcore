@@ -78,6 +78,7 @@ struct TestBenchView: View {
                 Text("Appareil ou pilote introuvable")
             }
         }
+        .themedBackground()
         .navigationTitle(model.devices.device(id)?.name ?? "Appareil")
         .navigationBarTitleDisplayMode(.inline)
     }

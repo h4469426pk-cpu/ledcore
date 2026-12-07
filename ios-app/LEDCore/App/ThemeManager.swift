@@ -1,0 +1,157 @@
+import SwiftUI
+
+enum ThemeAppearance: String, CaseIterable, Identifiable {
+    case system, crystal, smoke, oled
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .system: "Système"
+        case .crystal: "Clair Cristal"
+        case .smoke: "Sombre Fumé"
+        case .oled: "Noir Absolu OLED"
+        }
+    }
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .crystal: .light
+        case .smoke, .oled: .dark
+        }
+    }
+}
+
+enum GlassOpacity: String, CaseIterable, Identifiable {
+    case standard, clear, frosted
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .standard: "Standard"
+        case .clear: "Cristal Pur"
+        case .frosted: "Givré"
+        }
+    }
+}
+
+enum ThemePalette: String, CaseIterable, Identifiable {
+    case neutral, cyber, studio, emerald
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .neutral: "Neutre"
+        case .cyber: "Cyber Gaming"
+        case .studio: "Régie Studio"
+        case .emerald: "Émeraude"
+        }
+    }
+    /// Accent, puis seconde lueur du fond.
+    var colors: (RGBColor, RGBColor) {
+        switch self {
+        case .neutral: (RGBColor(r: 70, g: 130, b: 230), RGBColor(r: 140, g: 150, b: 170))
+        case .cyber: (RGBColor(r: 255, g: 45, b: 170), RGBColor(r: 0, g: 210, b: 255))
+        case .studio: (RGBColor(r: 255, g: 150, b: 40), RGBColor(r: 190, g: 60, b: 40))
+        case .emerald: (RGBColor(r: 20, g: 185, b: 120), RGBColor(r: 30, g: 120, b: 150))
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Couleur des LED suivie par le mode Caméléon ; nil quand il est coupé ou que rien n'est allumé.
+    @Entry var liveColor: RGBColor?
+}
+
+/// Source unique du style de l'app. Chaque vue en déclare un exemplaire et suit ainsi les réglages.
+struct ThemeManager: DynamicProperty {
+    @AppStorage("theme.appearance") var appearance = ThemeAppearance.system
+    @AppStorage("theme.glass") var opacity = GlassOpacity.standard
+    @AppStorage("theme.palette") var palette = ThemePalette.neutral
+    @AppStorage("theme.chameleon") var chameleon = false
+    @Environment(\.liveColor) private var liveColor
+    @Environment(\.colorScheme) private var scheme
+
+    var isDark: Bool { (appearance.scheme ?? scheme) == .dark }
+
+    private var accentRGB: RGBColor { (liveColor ?? palette.colors.0).readable(onDark: isDark) }
+    var accent: Color { accentRGB.color }
+    /// Texte posé sur l'accent.
+    var onAccent: Color { accentRGB.luminance > 0.18 ? .black : .white }
+
+    var glow: (Color, Color) {
+        guard let liveColor else { return (palette.colors.0.color, palette.colors.1.color) }
+        return (liveColor.color, liveColor.mixed(with: palette.colors.1, 0.4).color)
+    }
+
+    /// Verre des commandes flottantes. Les barres système suivent le réglage Liquid Glass d'iOS.
+    var chrome: Glass {
+        switch opacity {
+        case .standard: .regular
+        case .clear: .clear
+        case .frosted: .regular.tint(isDark ? .black.opacity(0.45) : .white.opacity(0.6))
+        }
+    }
+
+    /// Fond des cartes et des lignes : le contenu, lui, n'est pas en verre.
+    var surface: AnyShapeStyle {
+        if appearance == .oled {
+            let level = switch opacity { case .clear: 0.05; case .standard: 0.1; case .frosted: 0.16 }
+            return AnyShapeStyle(Color(white: level))
+        }
+        return switch opacity {
+        case .standard: AnyShapeStyle(.regularMaterial)
+        case .clear: AnyShapeStyle(.ultraThinMaterial)
+        case .frosted: AnyShapeStyle(.ultraThickMaterial)
+        }
+    }
+}
+
+struct ThemeBackground: View {
+    var theme = ThemeManager()
+
+    var body: some View {
+        ZStack {
+            switch theme.appearance {
+            case .oled: Color.black
+            case .smoke: Color(white: 0.1)
+            case .crystal: Color(white: 0.97)
+            case .system: Color(.systemGroupedBackground)
+            }
+            // Le noir absolu éteint les pixels : pas de lueur.
+            if theme.appearance != .oled {
+                let strength = theme.isDark ? 0.4 : 0.3
+                RadialGradient(colors: [theme.glow.0.opacity(strength), .clear], center: .topLeading, startRadius: 0, endRadius: 460)
+                RadialGradient(colors: [theme.glow.1.opacity(strength), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 520)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+private struct Card: ViewModifier {
+    var theme = ThemeManager()
+    func body(content: Content) -> some View {
+        content
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.surface, in: .rect(cornerRadius: 24))
+    }
+}
+
+private struct ThemedRows: ViewModifier {
+    var theme = ThemeManager()
+    func body(content: Content) -> some View { content.listRowBackground(Rectangle().fill(theme.surface)) }
+}
+
+/// Bouton principal : le texte reste lisible même quand l'accent vient d'une LED jaune ou blanche.
+private struct Prominent: ViewModifier {
+    var theme = ThemeManager()
+    func body(content: Content) -> some View { content.buttonStyle(.glassProminent).foregroundStyle(theme.onAccent) }
+}
+
+extension View {
+    func card() -> some View { modifier(Card()) }
+    /// À poser sur le contenu d'une liste.
+    func themedRows() -> some View { modifier(ThemedRows()) }
+    /// À poser sur la liste elle-même.
+    func themedBackground() -> some View { scrollContentBackground(.hidden).background { ThemeBackground() } }
+    func prominent() -> some View { modifier(Prominent()) }
+}

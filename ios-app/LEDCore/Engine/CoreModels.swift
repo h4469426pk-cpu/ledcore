@@ -75,11 +75,33 @@ nonisolated struct CoreWrite: Codable, Equatable, Sendable {
     var delayAfterMs: Int = 0
     var coalesce: String?
     var verified: Bool = true
+    /// Labo : autre canal que celui du pilote.
+    var characteristic: String?
+    var withResponse: Bool?
 }
 
 nonisolated struct Encoded: Codable, Sendable {
     var state: JSONValue
     var writes: [CoreWrite]
+}
+
+/// Effet calculé par le cœur et envoyé comme une suite de couleurs. Voir software-effects.ts.
+nonisolated struct SoftwareEffect: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var usesColor: Bool
+    var slowestMs: Double
+    var fastestMs: Double
+
+    func period(speed: Double) -> Double { slowestMs * pow(fastestMs / slowestMs, (speed - 1) / 99) / 1000 }
+}
+
+nonisolated struct FuzzStep: Codable, Equatable, Sendable {
+    var kind: String
+    var bytes: [UInt8]
+    var delayAfterMs: Int
+    var index: Int?
+    var value: Int?
 }
 
 nonisolated struct DriverMatch: Codable, Equatable, Sendable {
@@ -99,4 +121,16 @@ nonisolated struct CoreManifest: Codable, Equatable, Sendable {
 
 nonisolated extension Sequence<UInt8> {
     var hex: String { map { String(format: "%02x", $0) }.joined(separator: " ") }
+}
+
+nonisolated extension [UInt8] {
+    /// Mêmes écritures acceptées que `parseHex` du cœur : « 7e0704 », « 7e 07 04 », « 0x7e, 0x07 ».
+    init?(hex text: String) {
+        let digits = text.replacing("0x", with: "").replacing("0X", with: "").filter { !$0.isWhitespace && !":,-".contains($0) }
+        guard !digits.isEmpty, digits.count.isMultiple(of: 2), digits.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        self = stride(from: 0, to: digits.count, by: 2).map {
+            let start = digits.index(digits.startIndex, offsetBy: $0)
+            return UInt8(digits[start...digits.index(after: start)], radix: 16)!
+        }
+    }
 }

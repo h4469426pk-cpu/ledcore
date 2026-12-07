@@ -29,8 +29,9 @@ nonisolated enum BLEEvent: Sendable {
     case disconnected(UUID, error: String?)
     /// Écriture confirmée, ou acceptée par iOS si elle est sans réponse.
     case written(UUID, error: String?)
-    case subscribed(UUID, error: String?)
+    case subscribed(UUID, characteristic: String, enabled: Bool, error: String?)
     case received(UUID, characteristic: String, [UInt8])
+    case rssi(UUID, Int)
 }
 
 /// La seule couche qui touche au Bluetooth réel. Les tests la remplacent.
@@ -40,6 +41,9 @@ protocol BLETransport: AnyObject {
     func setScanning(_ scanning: Bool)
     func connect(_ id: UUID)
     func disconnect(_ id: UUID)
-    func subscribe(_ id: UUID, characteristic: String)
+    func subscribe(_ id: UUID, characteristic: String, enabled: Bool)
+    /// La valeur arrive par `received`.
+    func read(_ id: UUID, characteristic: String)
+    func readRSSI(_ id: UUID)
     func write(_ bytes: [UInt8], to id: UUID, characteristic: String, withResponse: Bool)
 }
