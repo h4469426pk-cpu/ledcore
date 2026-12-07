@@ -124,7 +124,7 @@ private struct BadgeStyle: ToggleStyle {
     let light: SharedLights.Light
 
     func makeBody(configuration: Configuration) -> some View {
-        Badge(light: light, isOn: configuration.isOn, size: 48).contentShape(.circle).accessibilityElement().accessibilityLabel(light.name)
+        LightBadge(icon: light.icon, color: light.color, isOn: configuration.isOn, size: 48).contentShape(.circle).accessibilityElement().accessibilityLabel(light.name)
     }
 }
 
@@ -135,7 +135,7 @@ private struct TileStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         let layout = isCompact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
         layout {
-            Badge(light: light, isOn: configuration.isOn, size: isCompact ? 34 : 40).accessibilityHidden(true)
+            LightBadge(icon: light.icon, color: light.color, isOn: configuration.isOn, size: isCompact ? 34 : 40).accessibilityHidden(true)
             if !isCompact { Spacer(minLength: 0) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(light.name).font(.subheadline.weight(.semibold)).lineLimit(isCompact ? 1 : 2)
@@ -147,29 +147,5 @@ private struct TileStyle: ToggleStyle {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(.fill.tertiary, in: .rect(cornerRadius: 16))
         .contentShape(.rect(cornerRadius: 16))
-    }
-}
-
-private struct Badge: View {
-    let light: SharedLights.Light
-    let isOn: Bool
-    let size: CGFloat
-    @Environment(\.widgetRenderingMode) private var mode
-
-    var body: some View {
-        // Bleu système : groupe, effet de l'appareil, ou couleur pas encore connue.
-        let color = light.color
-        Image(systemName: light.icon)
-            .font(.system(size: size * 0.42, weight: .medium))
-            .foregroundStyle(!isOn ? AnyShapeStyle(.secondary) : mode == .fullColor ? AnyShapeStyle((color?.luminance ?? 0) > 0.18 ? Color.black : .white) : AnyShapeStyle(.primary))
-            .frame(width: size, height: size)
-            .background {
-                // Écran d'accueil teinté : iOS ne garde que l'opacité, une pastille pleine cacherait son icône.
-                if !isOn { Circle().fill(.fill.secondary) }
-                else if mode == .fullColor { Circle().fill(color?.color ?? .blue) }
-                else { Circle().fill(.primary.opacity(0.4)).widgetAccentable() }
-            }
-            // Une LED blanche resterait invisible sur un fond clair.
-            .overlay { if isOn { Circle().strokeBorder(.primary.opacity(0.12)) } }
     }
 }

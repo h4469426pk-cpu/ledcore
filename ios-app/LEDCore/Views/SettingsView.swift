@@ -21,6 +21,15 @@ struct SettingsView: View {
                         }
                     }
                     Section {
+                        NavigationLink { LiveActivityView(model: model) } label: {
+                            LabeledContent { Text(model.activity.settings.isEnabled ? "Activée" : "Désactivée") } label: {
+                                Label("Live Activity & Dynamic Island", systemImage: "platter.filled.top.iphone")
+                            }
+                        }
+                    } footer: {
+                        Text("Vos LED sur l'écran verrouillé et dans la Dynamic Island.")
+                    }
+                    Section {
                         NavigationLink { DriversView(model: model) } label: {
                             LabeledContent { Text("\(model.engine.library.count)") } label: { Label("Gérer les pilotes", systemImage: "cpu") }
                         }

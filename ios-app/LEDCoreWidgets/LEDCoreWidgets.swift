@@ -4,7 +4,10 @@ import WidgetKit
 
 @main
 struct LEDCoreWidgets: WidgetBundle {
-    var body: some Widget { LightsWidget() }
+    var body: some Widget {
+        LightsWidget()
+        LEDActivityWidget()
+    }
 }
 
 struct LightsWidget: Widget {

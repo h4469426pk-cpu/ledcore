@@ -21,6 +21,7 @@ final class DeviceController {
     let engine: CoreEngine
     let bridge: BLEBridge
 
+    @ObservationIgnored var onSave: () -> Void = {}
     @ObservationIgnored private let log: LogStore
     @ObservationIgnored private let defaults: UserDefaults
     /// Déconnectés à la main : revenir dans l'app ne les reconnecte pas.
@@ -166,5 +167,6 @@ final class DeviceController {
         pendingSave?.cancel()
         pendingSave = nil
         if let data = try? JSONEncoder().encode(devices) { defaults.set(data, forKey: Self.key) }
+        onSave()
     }
 }

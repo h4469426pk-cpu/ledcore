@@ -1,107 +1,23 @@
 import AppIntents
 import Foundation
 
-// Les identifiants ci-dessous sont enregistrés dans les raccourcis : ne pas en changer le format.
-
 extension LEDDeviceEntity {
     init(_ device: SavedDevice) { self.init(id: device.id, name: device.name) }
 }
 
-/// Couleur nommée, blanc, ou code hexadécimal saisi dans la recherche.
-struct LEDColorEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Couleur LED"
-    static let defaultQuery = LEDColorQuery()
-
-    /// « FF8800 » ou « white-2000 ».
-    var id: String
-    @Property(title: "Nom") var name: String
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
-
-    private init(id: String, name: String) {
-        self.id = id
-        self.name = name
-    }
-
-    static let presets = [
-        ("FF0000", "Rouge"), ("FF6E00", "Orange"), ("FFDC00", "Jaune"), ("00FF00", "Vert"), ("00DCFF", "Cyan"), ("0000FF", "Bleu"),
-        ("8C00FF", "Violet"), ("FF00C8", "Rose"), ("white-2000", "Blanc chaud"), ("white-4000", "Blanc neutre"), ("white-7000", "Blanc froid"),
-    ].map { LEDColorEntity(id: $0, name: $1) }
-
-    /// nil si ce n'est ni une couleur connue ni un code de 6 chiffres hexadécimaux.
-    init?(code: String) {
-        let trimmed = code.trimmingCharacters(in: .whitespaces)
-        if let preset = Self.presets.first(where: { $0.id.caseInsensitiveCompare(trimmed) == .orderedSame }) {
-            self = preset
-            return
-        }
-        let digits = (trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed).uppercased()
-        guard digits.count == 6, [UInt8](hex: digits)?.count == 3 else { return nil }
-        self = Self.presets.first { $0.id == digits } ?? LEDColorEntity(id: digits, name: "#\(digits)")
-    }
-
-    /// Teinte à l'écran.
-    var preview: RGBColor {
-        let command = command
-        if let kelvin = command["kelvin"]?.number { return .white(kelvin: kelvin) }
-        return RGBColor(r: command["r"]?.number ?? 0, g: command["g"]?.number ?? 0, b: command["b"]?.number ?? 0)
-    }
-
-    var command: JSONValue {
-        if id.hasPrefix("white-"), let kelvin = Int(id.dropFirst(6)) { return ["type": "white", "kelvin": .number(Double(kelvin))] }
-        let bytes = ([UInt8](hex: id) ?? []).map { JSONValue.number(Double($0)) }
-        return bytes.count == 3 ? ["type": "color", "r": bytes[0], "g": bytes[1], "b": bytes[2]] : .null
-    }
-}
-
-struct LEDColorQuery: EntityStringQuery {
-    func suggestedEntities() async throws -> [LEDColorEntity] { LEDColorEntity.presets }
-    func entities(for identifiers: [String]) async throws -> [LEDColorEntity] { identifiers.compactMap(LEDColorEntity.init(code:)) }
-    func entities(matching string: String) async throws -> [LEDColorEntity] {
-        LEDColorEntity(code: string).map { [$0] } ?? LEDColorEntity.presets.filter { $0.name.localizedStandardContains(string) }
-    }
-}
-
-/// Scène fournie ou enregistrée, ou effet joué par l'appareil lui-même.
-struct LEDSceneEntity: AppEntity {
-    enum Content: Sendable {
-        case scene(LightScene)
-        case effect(driverID: String, command: JSONValue)
-    }
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Scène ou effet LED"
-    static let defaultQuery = LEDSceneQuery()
-
-    /// « scene:UUID », « effect:pilote:numéro » ou « effect:pilote:candle ».
-    var id: String
-    @Property(title: "Nom") var name: String
-    var detail: String
-    var symbol: String
-    var content: Content
-    var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(name)", subtitle: "\(detail)", image: .init(systemName: symbol))
-    }
-
-    init(_ scene: LightScene) {
-        id = "scene:\(scene.id.uuidString)"
-        detail = "Scène"
-        symbol = scene.symbol
-        content = .scene(scene)
-        name = scene.name
-    }
-
+extension LEDSceneEntity {
     init(_ driver: DriverInfo, effect: Int) {
-        id = "effect:\(driver.id):\(effect)"
-        detail = driver.name
-        symbol = "sparkles"
-        content = .effect(driverID: driver.id, command: ["type": "effect", "id": .number(Double(effect))])
-        name = driver.effects.first { $0.id == effect }?.name ?? "Effet n° \(effect)"
+        self.init(
+            id: "effect:\(driver.id):\(effect)", name: driver.effects.first { $0.id == effect }?.name ?? "Effet n° \(effect)", detail: driver.name,
+            content: .effect(driverID: driver.id, command: ["type": "effect", "id": .number(Double(effect))])
+        )
     }
 
     init(candle driver: DriverInfo) {
-        id = "effect:\(driver.id):candle"
-        detail = driver.name
-        symbol = "flame.fill"
-        content = .effect(driverID: driver.id, command: ["type": "candle"])
-        name = "Bougie"
+        self.init(
+            id: "effect:\(driver.id):candle", name: "Bougie", detail: driver.name, symbol: "flame.fill",
+            content: .effect(driverID: driver.id, command: ["type": "candle"])
+        )
     }
 }
 

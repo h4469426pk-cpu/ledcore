@@ -11,19 +11,19 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		1EDC0E000000000000000063 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 1EDC0E000000000000000007 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 1EDC0E000000000000000060;
-			remoteInfo = LEDCoreWidgets;
-		};
 		1EDC0E000000000000000032 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 1EDC0E000000000000000007 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 1EDC0E000000000000000030;
 			remoteInfo = LEDCore;
+		};
+		1EDC0E000000000000000063 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1EDC0E000000000000000007 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1EDC0E000000000000000060;
+			remoteInfo = LEDCoreWidgets;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -42,13 +42,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		1EDC0E000000000000000005 /* LEDCore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LEDCore.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1EDC0E000000000000000006 /* LEDCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LEDCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1EDC0E000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1EDC0E000000000000000061 /* LEDCoreWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LEDCoreWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1EDC0E000000000000000065 /* LEDCore.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LEDCore.entitlements; sourceTree = "<group>"; };
 		1EDC0E000000000000000066 /* LEDCoreWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LEDCoreWidgets.entitlements; sourceTree = "<group>"; };
 		1EDC0E000000000000000067 /* LEDCoreWidgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "LEDCoreWidgets-Info.plist"; sourceTree = "<group>"; };
-		1EDC0E000000000000000005 /* LEDCore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LEDCore.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		1EDC0E000000000000000006 /* LEDCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LEDCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		1EDC0E000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */

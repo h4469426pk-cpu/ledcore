@@ -16,6 +16,7 @@ final class AppModel {
     let home: HomeLayout
     let lab: LabModel
     let shortcuts: ShortcutRunner
+    let activity: LiveActivityManager
     /// Stockage commun avec les widgets.
     private let shared: UserDefaults?
     private var publishing: Task<Void, Never>?
@@ -36,7 +37,7 @@ final class AppModel {
         #else
         let transport = CoreBluetoothTransport()
         #endif
-        self.init(transport: transport, store: store, shared: SharedLights.defaults)
+        self.init(transport: transport, store: store, shared: SharedLights.defaults, activities: SystemActivityHost())
         #if targetEnvironment(simulator)
         // `-demo YES` au lancement : les appareils fictifs sont déjà enregistrés.
         if UserDefaults.standard.bool(forKey: "demo"), devices.devices.isEmpty {
@@ -50,7 +51,7 @@ final class AppModel {
 
     init(
         transport: any BLETransport, store: DriverStore, defaults: UserDefaults = .standard, shared: UserDefaults? = nil,
-        shortcutTimeout: Duration = .seconds(5)
+        activities: (any LiveActivityHost)? = nil, shortcutTimeout: Duration = .seconds(5)
     ) {
         self.shared = shared
         let bridge = BLEBridge(transport: transport, log: log)
@@ -61,11 +62,19 @@ final class AppModel {
         home = HomeLayout(devices: devices, defaults: defaults)
         lab = LabModel(devices: devices, lighting: lighting, log: log, defaults: defaults)
         shortcuts = ShortcutRunner(devices: devices, lighting: lighting, lab: lab, log: log, timeout: shortcutTimeout)
-        shortcuts.onFinish = { [weak self] in self?.publish() }
+        activity = LiveActivityManager(defaults: shared, host: activities)
+        activity.content = { [weak self] in self.map { ($0.activityState, $0.devices.devices.contains { LightState($0.state).isOn }) } }
+        shortcuts.onStart = { [weak self] in self?.activity.changed() }
+        shortcuts.onFinish = { [weak self] in
+            self?.publish()
+            await self?.activity.flush()
+        }
+        // App en arrière-plan, réveillée par un ruban qui annonce un changement. À l'écran, `startPublishing` s'en charge.
+        devices.onSave = { [weak self] in if self?.publishing == nil { self?.publish() } }
         for (id, problem) in engine.problems { log.add(.error, "\(id) : \(problem)") }
     }
 
-    // MARK: Widgets
+    // MARK: Widgets et Live Activity
 
     var lights: SharedLights {
         let running = lighting.running
@@ -85,6 +94,7 @@ final class AppModel {
 
     /// Ne réveille les widgets que si quelque chose a changé.
     func publish() {
+        activity.changed()
         let lights = lights
         guard let shared, SharedLights.load(shared) != lights else { return }
         lights.save(shared)

@@ -14,8 +14,12 @@ final class ShortcutRunner {
     /// App à l'écran : ses connexions lui appartiennent, un raccourci ne les ferme pas.
     var isForeground = false
 
+    /// `expected` est à jour, rien n'est encore envoyé.
+    var onStart: () -> Void = {}
     /// Appareils servis, état enregistré.
-    var onFinish: () -> Void = {}
+    var onFinish: () async -> Void = {}
+    /// État visé par les raccourcis en cours.
+    private(set) var expected: [UUID: JSONValue] = [:]
 
     private let devices: DeviceController
     private let lighting: LightingController
@@ -26,6 +30,8 @@ final class ShortcutRunner {
     private let linger = Duration.milliseconds(200)
     /// Raccourcis en cours par appareil : le dernier sorti ferme la liaison.
     private var leases: [UUID: Int] = [:]
+    /// Tour de chacun : deux touchers rapprochés arrivent dans l'ordre.
+    private var turns: [UUID: [UUID]] = [:]
     private var opened: Set<UUID> = []
     private var bridge: BLEBridge { devices.bridge }
 
@@ -44,20 +50,34 @@ final class ShortcutRunner {
         return chosen
     }
 
+    /// Luminosité visée du premier appareil allumé, comme l'affiche la Live Activity.
+    func brightness(_ targets: [SavedDevice]) -> Int {
+        let states = targets.map { LightState(expected[$0.id] ?? $0.state) }
+        return Int((states.first(where: \.isOn) ?? states.first)?.brightness.rounded() ?? 100)
+    }
+
     /// Renvoie les problèmes des appareils en échec. Lève une erreur si aucun n'a obéi.
     func run(_ orders: [Order]) async throws -> [String] {
         let deadline = ContinuousClock.now + timeout - linger
         lighting.leaveEffect(orders.filter { $0.commands.contains(where: Self.replacesEffect) }.map(\.device.id))
+        let turn = UUID()
+        for (device, commands) in orders {
+            turns[device.id, default: []].append(turn)
+            expected[device.id] = commands.reduce(expected[device.id] ?? device.state) { state, command in
+                (try? devices.engine.encode(driver: device.driverID, state: state, command: command).state) ?? state
+            }
+        }
+        onStart()
         bridge.start()
         let problems = await withTaskGroup(of: String?.self) { group in
-            for order in orders { group.addTask { await self.deliver(order, by: deadline) } }
+            for order in orders { group.addTask { await self.deliver(order, turn, by: deadline) } }
             var problems: [String] = []
             for await case let problem? in group { problems.append(problem) }
             return problems
         }
         // iOS peut suspendre l'app dès la fin du raccourci.
         devices.save()
-        onFinish()
+        await onFinish()
         try Task.checkCancellation()
         if problems.count == orders.count { throw ShortcutFailure(message: problems.sorted().joined(separator: "\n")) }
         return problems.sorted()
@@ -67,8 +87,12 @@ final class ShortcutRunner {
         command["type"] != "brightness" && command != ["type": "power", "on": true]
     }
 
-    private func deliver(_ order: Order, by deadline: ContinuousClock.Instant) async -> String? {
+    private func deliver(_ order: Order, _ turn: UUID, by deadline: ContinuousClock.Instant) async -> String? {
         let id = order.device.id
+        defer {
+            turns[id]?.removeAll { $0 == turn }
+            if turns[id]?.isEmpty != false { (turns[id], expected[id]) = (nil, nil) }
+        }
         do {
             if lab.phase != .idle, lab.target == id { throw ShortcutFailure(message: "fuzzer en cours") }
             acquire(order.device)
@@ -76,7 +100,7 @@ final class ShortcutRunner {
             try await wait(until: deadline) {
                 try self.checkBluetooth()
                 if case .failed(let reason) = self.bridge.links[id] { throw ShortcutFailure(message: reason) }
-                return self.bridge.links[id] == .ready
+                return self.bridge.links[id] == .ready && self.turns[id]?.first == turn
             }
             // Un ruban annonce son état réel à la connexion : s'en servir évite de repartir d'un état périmé.
             if devices.driver(order.device.driverID)?.commands.contains("query") == true {
