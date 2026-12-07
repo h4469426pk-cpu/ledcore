@@ -5,12 +5,19 @@ struct RootView: View {
 
     let model: AppModel
     @AppStorage("page") private var page = Page.control
+    @State private var path: [HomeTarget] = []
 
     var body: some View {
         TabView(selection: $page) {
-            Tab("Pilotage", systemImage: "lightbulb.led.fill", value: .control) { DashboardView(model: model) { page = .devices } }
+            Tab("Pilotage", systemImage: "lightbulb.led.fill", value: .control) { DashboardView(model: model, path: $path) { page = .devices } }
             Tab("Appareils", systemImage: "dot.radiowaves.left.and.right", value: .devices) { DevicesView(model: model) }
             Tab("Réglages", systemImage: "gearshape.fill", value: .settings) { SettingsView(model: model) }
+        }
+        // Widget touché hors de ses boutons.
+        .onOpenURL { url in
+            guard let id = SharedLights.id(url), model.home.tiles.contains(where: { $0.id == id }) else { return }
+            page = .control
+            path = [model.home.target(id)]
         }
         .modifier(AppTheme())
         .modifier(LiveColor(lighting: model.lighting))

@@ -1,4 +1,5 @@
 import Foundation
+import WidgetKit
 
 /// Assemble les services une seule fois pour toute l'app.
 final class AppModel {
@@ -15,6 +16,9 @@ final class AppModel {
     let home: HomeLayout
     let lab: LabModel
     let shortcuts: ShortcutRunner
+    /// Stockage commun avec les widgets.
+    private let shared: UserDefaults?
+    private var publishing: Task<Void, Never>?
 
     private convenience init() {
         guard let core = Bundle.main.url(forResource: "core", withExtension: "js"), let core = try? Data(contentsOf: core),
@@ -32,7 +36,7 @@ final class AppModel {
         #else
         let transport = CoreBluetoothTransport()
         #endif
-        self.init(transport: transport, store: store)
+        self.init(transport: transport, store: store, shared: SharedLights.defaults)
         #if targetEnvironment(simulator)
         // `-demo YES` au lancement : les appareils fictifs sont déjà enregistrés.
         if UserDefaults.standard.bool(forKey: "demo"), devices.devices.isEmpty {
@@ -45,9 +49,10 @@ final class AppModel {
     }
 
     init(
-        transport: any BLETransport, store: DriverStore, defaults: UserDefaults = .standard,
+        transport: any BLETransport, store: DriverStore, defaults: UserDefaults = .standard, shared: UserDefaults? = nil,
         shortcutTimeout: Duration = .seconds(5)
     ) {
+        self.shared = shared
         let bridge = BLEBridge(transport: transport, log: log)
         self.bridge = bridge
         engine = CoreEngine(store: store, log: { [log] text in MainActor.assumeIsolated { log.add(.info, "JS : \(text)") } })
@@ -56,7 +61,50 @@ final class AppModel {
         home = HomeLayout(devices: devices, defaults: defaults)
         lab = LabModel(devices: devices, lighting: lighting, log: log, defaults: defaults)
         shortcuts = ShortcutRunner(devices: devices, lighting: lighting, lab: lab, log: log, timeout: shortcutTimeout)
+        shortcuts.onFinish = { [weak self] in self?.publish() }
         for (id, problem) in engine.problems { log.add(.error, "\(id) : \(problem)") }
+    }
+
+    // MARK: Widgets
+
+    var lights: SharedLights {
+        let running = lighting.running
+        return SharedLights(lights: home.tiles.map { tile in
+            if let group = home.group(tile.id) {
+                return .init(id: group.id, name: group.name, icon: group.icon, members: home.members(.group(group.id)).map(\.id))
+            }
+            let device = devices.device(tile.id), state = LightState(device?.state)
+            // Un effet logiciel change de couleur dix fois par seconde : le widget montre celle de départ.
+            let color = running?.devices.contains(tile.id) == true ? running?.color : state.displayed
+            return .init(
+                id: tile.id, name: device?.name ?? "Appareil", icon: device.map(devices.icon) ?? "lightbulb.led.fill",
+                isOn: state.isOn, color: state.isOn ? color : nil
+            )
+        })
+    }
+
+    /// Ne réveille les widgets que si quelque chose a changé.
+    func publish() {
+        let lights = lights
+        guard let shared, SharedLights.load(shared) != lights else { return }
+        lights.save(shared)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// App à l'écran : suit les changements, une fois par seconde au plus (curseurs).
+    func startPublishing() {
+        guard publishing == nil else { return }
+        publishing = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.publish()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+    func stopPublishing() {
+        publishing?.cancel()
+        publishing = nil
+        publish()
     }
 
     /// Versions 0.2 et antérieures : cœurs téléchargés depuis le Mac, son adresse et le code d'appairage.

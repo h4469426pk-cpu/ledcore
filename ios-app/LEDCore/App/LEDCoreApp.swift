@@ -18,6 +18,7 @@ struct LEDCoreApp: App {
                 model.shortcuts.isForeground = true
                 model.bridge.start()
                 model.devices.connectAll()
+                model.startPublishing()
             case .background:
                 model.shortcuts.isForeground = false
                 // iOS suspend l'app : rien ne doit rester à moitié envoyé.
@@ -25,6 +26,7 @@ struct LEDCoreApp: App {
                 model.lighting.stopEffect()
                 model.bridge.setScanning(false)
                 model.devices.save()
+                model.stopPublishing()
                 // Siri apprend les scènes et appareils ajoutés pendant cette session.
                 LEDShortcuts.updateAppShortcutParameters()
             default: break

@@ -24,6 +24,7 @@ struct HomeTests {
     @Test func dispositionConservée() {
         let home = HomeLayout(devices: devices, defaults: defaults)
         let all = home.groups[0]
+        #expect(HomeLayout(devices: devices, defaults: defaults).groups == [all], "même identifiant au lancement suivant")
         #expect(home.tiles.map(\.id) == [all.id, bar, strip] && home.tiles.map(\.size) == ["4×1", "2×1", "2×1"])
         #expect(home.members(.group(all.id)).count == 2)
         home.move(strip, to: 0)

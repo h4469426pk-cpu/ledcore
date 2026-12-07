@@ -3,8 +3,8 @@ import SwiftUI
 /// Grille unique : groupes et appareils côte à côte.
 struct DashboardView: View {
     let model: AppModel
+    @Binding var path: [HomeTarget]
     let showDevices: () -> Void
-    @State private var path: [HomeTarget] = []
     @State private var isEditing = false
     @State private var width: CGFloat = 0
     @State private var drag: Drag?

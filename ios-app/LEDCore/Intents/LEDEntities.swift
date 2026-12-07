@@ -3,29 +3,8 @@ import Foundation
 
 // Les identifiants ci-dessous sont enregistrés dans les raccourcis : ne pas en changer le format.
 
-struct LEDDeviceEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Appareil LED"
-    static let defaultQuery = LEDDeviceQuery()
-
-    /// Identifiant Bluetooth attribué par cet iPhone.
-    var id: UUID
-    @Property(title: "Nom") var name: String
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", image: .init(systemName: "lightbulb.led.fill")) }
-
-    init(_ device: SavedDevice) {
-        id = device.id
-        name = device.name
-    }
-}
-
-struct LEDDeviceQuery: EntityStringQuery {
-    @MainActor func suggestedEntities() async throws -> [LEDDeviceEntity] { AppModel.current.devices.devices.map(LEDDeviceEntity.init) }
-    @MainActor func entities(for identifiers: [UUID]) async throws -> [LEDDeviceEntity] {
-        AppModel.current.devices.devices.filter { identifiers.contains($0.id) }.map(LEDDeviceEntity.init)
-    }
-    @MainActor func entities(matching string: String) async throws -> [LEDDeviceEntity] {
-        AppModel.current.devices.devices.filter { $0.name.localizedStandardContains(string) }.map(LEDDeviceEntity.init)
-    }
+extension LEDDeviceEntity {
+    init(_ device: SavedDevice) { self.init(id: device.id, name: device.name) }
 }
 
 /// Couleur nommée, blanc, ou code hexadécimal saisi dans la recherche.

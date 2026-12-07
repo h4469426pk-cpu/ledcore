@@ -14,6 +14,9 @@ final class ShortcutRunner {
     /// App à l'écran : ses connexions lui appartiennent, un raccourci ne les ferme pas.
     var isForeground = false
 
+    /// Appareils servis, état enregistré.
+    var onFinish: () -> Void = {}
+
     private let devices: DeviceController
     private let lighting: LightingController
     private let lab: LabModel
@@ -54,6 +57,7 @@ final class ShortcutRunner {
         }
         // iOS peut suspendre l'app dès la fin du raccourci.
         devices.save()
+        onFinish()
         try Task.checkCancellation()
         if problems.count == orders.count { throw ShortcutFailure(message: problems.sorted().joined(separator: "\n")) }
         return problems.sorted()

@@ -7,32 +7,9 @@ import Foundation
 private nonisolated let switchOn: JSONValue = ["type": "power", "on": true]
 
 /// Les appareils muets sont signalés sans faire échouer le raccourci si les autres ont obéi.
-private nonisolated func summary(_ success: String, _ problems: [String]) -> IntentDialog {
+nonisolated func summary(_ success: String, _ problems: [String]) -> IntentDialog {
     let text = problems.isEmpty ? success : "\(success) Sauf : \(problems.joined(separator: " ; "))"
     return IntentDialog("\(text)")
-}
-
-struct SetLEDPowerIntent: AppIntent {
-    static let title: LocalizedStringResource = "Allumer ou éteindre les LED"
-    static let description: IntentDescription? = "Sans appareil choisi, agit sur tous."
-    static let supportedModes: IntentModes = .background
-    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
-
-    @Parameter(title: "Action", default: true, displayName: Bool.IntentDisplayName(true: "Allumer", false: "Éteindre"))
-    var on: Bool
-    @Parameter(title: "Appareils") var devices: [LEDDeviceEntity]?
-
-    static var parameterSummary: some ParameterSummary { Summary("\(\.$on) \(\.$devices)") }
-
-    init() {}
-    init(on: Bool) { self.on = on }
-
-    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        let runner = AppModel.current.shortcuts
-        let command: JSONValue = ["type": "power", "on": .bool(on)]
-        let problems = try await runner.run(runner.targets(devices?.map(\.id)).map { ($0, [command]) })
-        return .result(dialog: summary(on ? "LED allumées." : "LED éteintes.", problems))
-    }
 }
 
 struct SetLEDColorIntent: AppIntent {

@@ -44,6 +44,8 @@ final class HomeLayout {
             let all = LightGroup(name: "Tout contrôler", icon: "lightbulb.2.fill", members: nil)
             groups = [all]
             saved = [Tile(id: all.id, colSpan: 4)]
+            // Widgets et raccourcis retiennent cet identifiant : il doit survivre à la fermeture de l'app.
+            change { _ in }
         }
     }
 
