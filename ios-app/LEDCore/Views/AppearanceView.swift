@@ -32,7 +32,7 @@ struct AppearanceView: View {
                 } header: {
                     Text("Modes dynamiques")
                 } footer: {
-                    Text("Caméléon : le verre prend la couleur de vos LED allumées. RGB Wave : un arc-en-ciel parcourt toute l'interface ; il consomme un peu plus de batterie et se fige si « Réduire les animations » est activé.")
+                    Text("Caméléon : le verre prend la couleur de vos LED allumées. RGB Wave : il fait défiler toutes les couleurs, sans suivre les LED ; il consomme un peu plus de batterie et se fige si « Réduire les animations » est activé.")
                 }
                 AppIconSection()
             }
@@ -74,7 +74,6 @@ private struct AppPreview: View {
         .background { ThemeBackground() }
         .clipShape(.rect(cornerRadius: 28))
         .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(.primary.opacity(0.15)) }
-        .waveBorder(.rect(cornerRadius: 28))
         .environment(\.liveColor, liveColor ?? sample)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .contain)
@@ -119,7 +118,6 @@ private struct PreviewBar: View {
         .font(.callout)
         .padding(.horizontal, 22)
         .frame(height: 38)
-        .waveBorder(.capsule)
         .glassEffect(theme.chrome)
         .accessibilityHidden(true)
     }
@@ -130,8 +128,13 @@ private struct PaletteRow: View {
     var theme = ThemeManager()
 
     var body: some View {
-        let selected = theme.palette == palette
-        Button { theme.palette = palette } label: {
+        // Un mode dynamique remplace la palette ; en choisir une l'arrête.
+        let selected = theme.palette == palette && !theme.chameleon && !theme.wave
+        Button {
+            theme.palette = palette
+            theme.chameleon = false
+            theme.wave = false
+        } label: {
             HStack(spacing: 12) {
                 HStack(spacing: -8) {
                     Circle().fill(palette.colors.0.color).frame(width: 26)

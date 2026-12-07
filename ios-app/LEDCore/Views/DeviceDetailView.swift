@@ -57,7 +57,6 @@ private struct MasterBar: View {
                         .contentShape(.circle)
                 }
                 .buttonStyle(.plain)
-                .waveBorder(.circle)
                 .glassEffect(isOn ? theme.chrome.tint(theme.accent).interactive() : theme.chrome.interactive(), in: .circle)
                 .accessibilityLabel(isOn ? "Éteindre" : "Allumer")
                 .sensoryFeedback(.impact(weight: .medium), trigger: taps)
@@ -70,7 +69,6 @@ private struct MasterBar: View {
                 }
                 .padding(.horizontal, 18)
                 .frame(height: 56)
-                .waveBorder(.capsule)
                 .glassEffect(theme.chrome)
             }
         }

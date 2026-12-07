@@ -196,8 +196,7 @@ struct DriverTests {
 
     @Test func laVagueEstContinue() {
         let now = Date.now
-        #expect(Wave.color(at: 0, now) == Wave.color(at: 0, now + Wave.period))
-        #expect(Wave.color(at: 300, now) == Wave.color(at: 300 + Wave.length, now))
-        #expect(Wave.color(at: 0, now) != Wave.color(at: 300, now))
+        #expect(Wave.color(now) == Wave.color(now + Wave.period))
+        #expect(Wave.color(now) != Wave.color(now + Wave.period / 3))
     }
 }

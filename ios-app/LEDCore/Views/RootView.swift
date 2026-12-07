@@ -12,7 +12,6 @@ struct RootView: View {
             Tab("Appareils", systemImage: "dot.radiowaves.left.and.right", value: .devices) { DevicesView(model: model) }
             Tab("Réglages", systemImage: "gearshape.fill", value: .settings) { SettingsView(model: model) }
         }
-        .overlay { Color.clear.waveBorder(ConcentricRectangle(), sheen: 0).ignoresSafeArea().allowsHitTesting(false) }
         .modifier(AppTheme())
         .modifier(LiveColor(lighting: model.lighting))
     }
@@ -39,7 +38,7 @@ private struct LiveColor: ViewModifier {
             .environment(\.liveColor, color)
             .task(id: [chameleon, wave, reduceMotion]) {
                 while !Task.isCancelled {
-                    let next = wave ? Wave.color(at: 0, .now) : chameleon ? lighting.liveColor : nil
+                    let next = wave ? Wave.color(.now) : chameleon ? lighting.liveColor : nil
                     if next != color { withAnimation(wave ? .linear(duration: 1) : .smooth(duration: 0.5)) { color = next } }
                     guard chameleon || wave, !(wave && reduceMotion) else { return }
                     try? await Task.sleep(for: .milliseconds(wave ? 1000 : 500))

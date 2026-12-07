@@ -54,16 +54,27 @@ enum ThemePalette: String, CaseIterable, Identifiable {
     }
 }
 
+/// Mode RGB Wave : comme Caméléon, mais la couleur parcourt l'arc-en-ciel au lieu de suivre les LED.
+nonisolated enum Wave {
+    /// Secondes pour un tour de couleurs.
+    static let period = 10.0
+
+    static func color(_ date: Date) -> RGBColor {
+        let turn = date.timeIntervalSinceReferenceDate / period
+        return HSVColor(h: turn - turn.rounded(.down), s: 0.85, v: 1).rgb
+    }
+}
+
 extension EnvironmentValues {
-    /// Couleur imposée par un mode dynamique : celle des LED (Caméléon) ou de la vague (RGB Wave). nil : la palette.
+    /// Couleur imposée par un mode dynamique : celle des LED (Caméléon) ou de l'arc-en-ciel (RGB Wave). nil : la palette.
     @Entry var liveColor: RGBColor?
 }
 
 /// Source unique du style de l'app. Chaque vue en déclare un exemplaire et suit ainsi les réglages.
 struct ThemeManager: DynamicProperty {
-    @AppStorage("theme.appearance") var appearance = ThemeAppearance.system
-    @AppStorage("theme.glass") var opacity = GlassOpacity.standard
-    @AppStorage("theme.palette") var palette = ThemePalette.neutral
+    @AppStorage("theme.appearance") var appearance = ThemeAppearance.oled
+    @AppStorage("theme.glass") var opacity = GlassOpacity.clear
+    @AppStorage("theme.palette") var palette = ThemePalette.studio
     @AppStorage("theme.chameleon") var chameleon = false
     @AppStorage("theme.wave") var wave = false
     @Environment(\.liveColor) private var liveColor
@@ -118,11 +129,8 @@ struct ThemeBackground: View {
             // Le noir absolu éteint les pixels : pas de lueur.
             if theme.appearance != .oled {
                 let strength = theme.isDark ? 0.4 : 0.3
-                // Vu à travers le verre des barres, des boutons et des tuiles. Discret : les textes gris sont posés dessus.
-                if theme.wave { WaveGradient { $0.opacity(strength / 2) } } else {
-                    RadialGradient(colors: [theme.glow.0.opacity(strength), .clear], center: .topLeading, startRadius: 0, endRadius: 460)
-                    RadialGradient(colors: [theme.glow.1.opacity(strength), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 520)
-                }
+                RadialGradient(colors: [theme.glow.0.opacity(strength), .clear], center: .topLeading, startRadius: 0, endRadius: 460)
+                RadialGradient(colors: [theme.glow.1.opacity(strength), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 520)
             }
         }
         .ignoresSafeArea()
@@ -137,7 +145,6 @@ private struct Card: ViewModifier {
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.surface, in: .rect(cornerRadius: 24))
-            .waveBorder(.rect(cornerRadius: 24))
     }
 }
 
@@ -161,7 +168,6 @@ private struct TileGlass: ViewModifier {
     func body(content: Content) -> some View {
         content
             .foregroundStyle(isOn ? .black : .white)
-            .waveBorder(.rect(cornerRadius: cornerRadius))
             .glassEffect(theme.chrome.tint(isOn ? .white.opacity(theme.isDark ? 0.85 : 0.65) : .black.opacity(theme.isDark ? 0.35 : 0.6)), in: .rect(cornerRadius: cornerRadius))
             .environment(\.colorScheme, isOn ? .light : .dark)
     }
