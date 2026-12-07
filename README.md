@@ -226,8 +226,6 @@ xcodebuild -project ios-app/LEDCore.xcodeproj -scheme LEDCore \
 
 Projet créé par [h4469426pk-cpu](https://github.com/h4469426pk-cpu).
 
-Le protocole LEDnetWF a été compris grâce au travail d'Alexander Demin, dont les fichiers sont dans `reference/bouvens-lednetwf-46cc`, sous licence GPL v3. Ils servent de documentation et ne sont pas inclus dans l'app.
-
 LEDCore est distribué sous licence [GPL v3](LICENSE) : vous pouvez l'utiliser, le modifier et le partager. Si vous distribuez une version modifiée, publiez aussi son code sous la même licence.
 
 LEDCore est un projet indépendant, sans lien avec Geek Monkeys, Magic Light, ZENGGE ou Apple. Les marques citées appartiennent à leurs propriétaires.
