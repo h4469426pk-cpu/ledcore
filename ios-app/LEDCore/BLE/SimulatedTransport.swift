@@ -14,7 +14,8 @@ final class SimulatedTransport: BLETransport {
         strip(4, rssi: -88), strip(5, rssi: -74),
         Discovery(id: UUID(uuidString: "00000000-0000-4000-8000-000000000006")!, name: "Casque", rssi: -60, serviceUUIDs: []),
     ]
-    private var tables: [UUID: [UInt8]] = [:]
+    /// Le premier ruban garde un horaire unique du 4 octobre 2025 à 16:58.
+    private var tables: [UUID: [UInt8]] = [devices[1].id: [0xf0, 25, 10, 4, 16, 58, 0, 0, 0, 0, 0, 0, 0, 0xf0] + Array(repeating: [0x0f] + Array(repeating: 0, count: 13), count: 5).flatMap(\.self)]
     private var clocks: [UUID: [UInt8]] = [:]
     private static func strip(_ n: UInt8, rssi: Int) -> Discovery {
         Discovery(

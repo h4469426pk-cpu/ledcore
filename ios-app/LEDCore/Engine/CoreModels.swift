@@ -35,6 +35,11 @@ nonisolated enum JSONValue: Codable, Equatable, Sendable {
     subscript(key: String) -> JSONValue? {
         if case .object(let fields) = self { fields[key] } else { nil }
     }
+    func setting(_ key: String, _ value: JSONValue) -> JSONValue {
+        guard case .object(var fields) = self else { return self }
+        fields[key] = value
+        return .object(fields)
+    }
     var number: Double? { if case .number(let v) = self { v } else { nil } }
     var string: String? { if case .string(let v) = self { v } else { nil } }
     var bool: Bool? { if case .bool(let v) = self { v } else { nil } }

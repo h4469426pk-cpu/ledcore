@@ -14,6 +14,14 @@ nonisolated struct RGBColor: Codable, Hashable, Sendable {
     var rounded: RGBColor { RGBColor(r: r.rounded(), g: g.rounded(), b: b.rounded()) }
     var hex: String { String(format: "#%02X%02X%02X", Int(r.rounded()), Int(g.rounded()), Int(b.rounded())) }
 
+    var name: String {
+        let hsv = HSVColor(self), hue = hsv.h * 360
+        if hsv.v == 0 { return "Noir" }
+        if hsv.s < 0.15 { return "Blanc" }
+        let names: [(Double, String)] = [(15, "Rouge"), (42, "Orange"), (70, "Jaune"), (165, "Vert"), (200, "Cyan"), (255, "Bleu"), (290, "Violet"), (345, "Rose")]
+        return names.first { hue < $0.0 }?.1 ?? "Rouge"
+    }
+
     func mixed(with other: RGBColor, _ amount: Double) -> RGBColor {
         RGBColor(r: r + (other.r - r) * amount, g: g + (other.g - g) * amount, b: b + (other.b - b) * amount)
     }

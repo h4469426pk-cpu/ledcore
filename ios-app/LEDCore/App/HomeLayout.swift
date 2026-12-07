@@ -19,7 +19,8 @@ nonisolated enum HomeTarget: Hashable, Sendable {
 final class HomeLayout {
     nonisolated struct Tile: Codable, Equatable, Identifiable, Sendable {
         var id: UUID
-        var isWide = false
+        var colSpan = 2
+        var rowSpan = 1
     }
     private nonisolated struct Saved: Codable {
         var groups: [LightGroup]
@@ -42,7 +43,7 @@ final class HomeLayout {
         } else {
             let all = LightGroup(name: "Tout contrôler", icon: "lightbulb.2.fill", members: nil)
             groups = [all]
-            saved = [Tile(id: all.id, isWide: true)]
+            saved = [Tile(id: all.id, colSpan: 4)]
         }
     }
 
@@ -50,7 +51,7 @@ final class HomeLayout {
     var tiles: [Tile] {
         let known = groups.map(\.id) + devices.devices.map(\.id)
         let kept = saved.filter { known.contains($0.id) }
-        return kept + known.filter { id in !kept.contains { $0.id == id } }.map { Tile(id: $0) }
+        return TileGrid.inReadingOrder(kept + known.filter { id in !kept.contains { $0.id == id } }.map { Tile(id: $0) })
     }
 
     func group(_ id: UUID) -> LightGroup? { groups.first { $0.id == id } }
@@ -66,17 +67,17 @@ final class HomeLayout {
         }
     }
 
-    func resize(_ id: UUID) {
+    func resize(_ id: UUID, colSpan: Int, rowSpan: Int) {
         change { tiles in
-            if let index = tiles.firstIndex(where: { $0.id == id }) { tiles[index].isWide.toggle() }
+            guard let index = tiles.firstIndex(where: { $0.id == id }) else { return }
+            tiles[index] = Tile(id: id, colSpan: colSpan, rowSpan: rowSpan).clamped
         }
     }
 
-    /// Place une tuile à la position d'une autre.
-    func move(_ id: UUID, to other: UUID) {
+    func move(_ id: UUID, to index: Int) {
         change { tiles in
-            guard let from = tiles.firstIndex(where: { $0.id == id }), let to = tiles.firstIndex(where: { $0.id == other }) else { return }
-            tiles.insert(tiles.remove(at: from), at: to)
+            guard let from = tiles.firstIndex(where: { $0.id == id }), tiles.indices.contains(index) else { return }
+            tiles = TileGrid.moved(tiles, from: from, to: index)
         }
     }
 
@@ -96,4 +97,22 @@ final class HomeLayout {
         saved = next
         if let data = try? JSONEncoder().encode(Saved(groups: groups, tiles: saved)) { defaults.set(data, forKey: Self.key) }
     }
+}
+
+nonisolated extension HomeLayout.Tile {
+    private enum Key: String, CodingKey { case id, colSpan, rowSpan, isWide }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: Key.self)
+        // `isWide` : première version de la grille, à deux colonnes.
+        let wide = try values.decodeIfPresent(Bool.self, forKey: .isWide) ?? false
+        self = try Self(
+            id: values.decode(UUID.self, forKey: .id),
+            colSpan: values.decodeIfPresent(Int.self, forKey: .colSpan) ?? (wide ? 4 : 2),
+            rowSpan: values.decodeIfPresent(Int.self, forKey: .rowSpan) ?? 1
+        ).clamped
+    }
+
+    var clamped: Self { Self(id: id, colSpan: min(max(colSpan, 1), TileGrid.columns), rowSpan: min(max(rowSpan, 1), TileGrid.rows)) }
+    var size: String { "\(colSpan)×\(rowSpan)" }
 }

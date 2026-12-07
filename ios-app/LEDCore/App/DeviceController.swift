@@ -23,6 +23,8 @@ final class DeviceController {
 
     @ObservationIgnored private let log: LogStore
     @ObservationIgnored private let defaults: UserDefaults
+    /// Déconnectés à la main : revenir dans l'app ne les reconnecte pas.
+    @ObservationIgnored private var released: Set<UUID> = []
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     private static let key = "devices"
 
@@ -47,7 +49,12 @@ final class DeviceController {
     func driver(_ id: String) -> DriverInfo? { engine.drivers.first { $0.id == id } }
     func device(_ id: UUID) -> SavedDevice? { devices.first { $0.id == id } }
 
-    func connectAll() { devices.forEach { connect($0) } }
+    func connectAll() { devices.filter { !released.contains($0.id) }.forEach { connect($0) } }
+
+    func disconnect(_ id: UUID) {
+        released.insert(id)
+        bridge.disconnect(id)
+    }
 
     func add(_ discovery: Discovery, driverID: String) {
         let device = SavedDevice(
@@ -93,6 +100,7 @@ final class DeviceController {
     }
 
     func connect(_ device: SavedDevice) {
+        released.remove(device.id)
         guard let driver = driver(device.driverID) else {
             log.add(.error, device: device.id, "Pilote \(device.driverID) absent du cœur actif")
             return
@@ -126,9 +134,17 @@ final class DeviceController {
             else { return }
             devices[index].state = state
             scheduleSave()
+            purge(id, state)
         } catch {
             log.add(.error, device: id, error.localizedDescription)
         }
+    }
+
+    /// Horaires uniques que le cœur juge passés : effacés de la mémoire de l'appareil.
+    private func purge(_ id: UUID, _ state: JSONValue) {
+        guard let expired = state["expiredSchedules"]?.decoded([DeviceSchedule].self), !expired.isEmpty,
+              (try? send(["type": "purgeSchedules"], to: id)) != nil else { return }
+        for schedule in expired { log.add(.info, device: id, "Horaire passé supprimé : \(schedule.time), \(schedule.recurrence)") }
     }
 
     /// Un curseur de couleur change l'état des dizaines de fois par seconde : on regroupe.

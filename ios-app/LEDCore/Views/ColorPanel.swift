@@ -36,21 +36,29 @@ struct ColorPanel: View {
                 RoundedRectangle(cornerRadius: 8).fill(hsv.rgb.color).frame(width: 44, height: 28).accessibilityHidden(true)
                 Text(hsv.rgb.hex).monospaced().textSelection(.enabled).accessibilityLabel("Couleur \(hsv.rgb.hex)")
                 Spacer()
+                let saved = lighting.favorites.contains(hsv.rgb)
+                Button(saved ? "Retirer des favoris" : "Ajouter aux favoris", systemImage: saved ? "star.fill" : "star") { lighting.toggleFavorite(hsv.rgb) }
+                    .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
             }
-            HStack(spacing: 0) {
-                ForEach(Self.swatches, id: \.self) { swatch in
-                    Button { apply(HSVColor(swatch)) } label: {
-                        Circle().fill(swatch.color).overlay { Circle().strokeBorder(.primary.opacity(0.2)) }
-                            .frame(width: 32, height: 32).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Couleur \(swatch.hex)")
-                }
-            }
+            swatches(Self.swatches)
+            if !lighting.favorites.isEmpty { ScrollView(.horizontal) { swatches(lighting.favorites) }.scrollIndicators(.hidden) }
         }
         .card()
         .onChange(of: lighting.leader.rgb, initial: true) { _, rgb in
             if rgb != hsv.rgb { hsv = HSVColor(rgb) }
+        }
+    }
+
+    private func swatches(_ colors: [RGBColor]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(colors, id: \.self) { swatch in
+                Button { apply(HSVColor(swatch)) } label: {
+                    Circle().fill(swatch.color).overlay { Circle().strokeBorder(.primary.opacity(0.2)) }
+                        .frame(width: 32, height: 32).frame(maxWidth: .infinity, minHeight: 44).frame(minWidth: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Couleur \(swatch.hex)")
+            }
         }
     }
 

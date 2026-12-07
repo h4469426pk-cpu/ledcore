@@ -298,3 +298,27 @@ test('écart de l’horloge interne', () => {
   const decoded = driver.decode(state, notification('0F11141A0C070B3B32010000'), noon)!; // 11:59:50
   assert.deepEqual(decoded.clock, { setAt: noon, driftSeconds: -10 });
 });
+
+test('purge : seuls les horaires à date passée, sans répétition, sont effacés', () => {
+  const slots = slotsOf('effect_table_09_seq09'); // 0 : unique, le 2025-10-04 à 16:58
+  slots[4] = [0xf0, 26, 12, 7, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0xf0]; // à l'instant
+  slots[5] = [0x0f, 26, 12, 7, 9, 0, 0, 0x02, 0, 0, 0, 0, 0, 0xf0]; // passé, mais répété le lundi
+  const decode = (state: DeviceState, table: number[][], now: number) => driver.decode(state, tableReply(table), now)!;
+  let state = decode(initialState(), slots, noon + 60_000);
+  assert.deepEqual(state.expiredSchedules!.map((s) => s.slot), [0]);
+
+  const { state: purged, writes } = driver.encode(state, { type: 'purgeSchedules' });
+  assert.deepEqual(writes.map((w) => toHex(w.bytes.slice(8, 10))), ['21 0f', '22 2a'], 'une table, une relecture');
+  assert.deepEqual(purged.slots, [none, ...slots.slice(1)]);
+  assert.ok(!purged.schedules!.some((s) => s.slot === 0));
+  state = decode(purged, purged.slots!, noon + 60_000);
+  assert.deepEqual([state.expiredSchedules, state.schedulesConfirmed], [[], true]);
+  assert.deepEqual(decode(state, state.slots!, noon + 61_000).expiredSchedules!.map((s) => s.slot), [4], 'après une minute');
+
+  // Un ruban qui refuse l'effacement n'est pas relancé en boucle, mais à la connexion suivante.
+  state = decode(purged, slots, noon);
+  assert.deepEqual(state.expiredSchedules, []);
+  assert.equal(driver.encode(state, { type: 'purgeSchedules' }).writes.length, 0);
+  state = decode(driver.encode(state, { type: 'connect', now: noon }).state, slots, noon);
+  assert.equal(state.expiredSchedules!.length, 1);
+});

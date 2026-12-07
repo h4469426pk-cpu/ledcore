@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 struct SettingsView: View {
@@ -34,6 +35,13 @@ struct SettingsView: View {
                         Text("Palette")
                     } footer: {
                         Text("Caméléon : l'app prend la couleur de vos LED. La palette revient quand elles sont éteintes ou jouent un effet matériel.")
+                    }
+                    Section {
+                        ShortcutsLink()
+                    } header: {
+                        Text("Raccourcis et Siri")
+                    } footer: {
+                        Text("Les actions LEDCore fonctionnent app fermée et iPhone verrouillé.")
                     }
                     ServerSection(server: model.server, engine: model.engine)
                     Section("Outils avancés") {

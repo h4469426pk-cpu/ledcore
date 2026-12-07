@@ -27,7 +27,6 @@ struct SchedulePanel: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(ready.isEmpty)
-                Text("Remise à l'heure automatiquement à chaque connexion.").font(.footnote).foregroundStyle(.secondary)
             }
             .card()
             if let problem { Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).card() }
@@ -41,6 +40,10 @@ struct SchedulePanel: View {
                     if let schedule = $0 { editing = Draft(schedule: schedule, devices: [device]) } else { add(to: [device]) }
                 }
             }
+        }
+        // Relit la mémoire à l'ouverture : les horaires uniques passés en sont alors effacés.
+        .onAppear {
+            for device in ready where model.devices.driver(device.driverID)?.schedules?.readable == true { _ = try? model.devices.send(["type": "readSchedules"], to: device.id) }
         }
         .sheet(item: $editing) { ScheduleEditor(model: model, draft: $0, groupProblem: $problem) }
     }
@@ -67,7 +70,7 @@ private struct DeviceSchedules: View {
                 Text(title).font(.headline)
                 Spacer()
                 if let support = driver?.schedules {
-                    Text("\(clock.schedules?.count ?? 0) sur \(support.slots)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    Text(count(clock, support, online)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                     if support.readable {
                         Button("Relire", systemImage: "arrow.clockwise") { send(["type": "readSchedules"]) }
                             .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).disabled(!online)
@@ -78,10 +81,6 @@ private struct DeviceSchedules: View {
                 ForEach(clock.schedules ?? []) { schedule in
                     row(schedule, driver).disabled(!online)
                     Divider()
-                }
-                Text(note(clock, support)).font(.footnote).foregroundStyle(.secondary)
-                if driver?.unverifiedCommands.contains("setSchedule") == true {
-                    Label("Format pas encore confirmé sur cet appareil : vérifiez que l'horaire se déclenche.", systemImage: "questionmark.circle").font(.footnote)
                 }
                 HStack {
                     Button("Ajouter un horaire", systemImage: "plus") { edit(nil) }
@@ -103,11 +102,12 @@ private struct DeviceSchedules: View {
         .card()
     }
 
-    private func note(_ clock: DeviceClock, _ support: DriverInfo.Schedules) -> String {
-        if !support.readable { return "Cet appareil ne permet pas de relire sa mémoire : seuls les horaires envoyés par LEDCore s'affichent." }
-        if clock.schedules == nil { return "Mémoire pas encore lue." }
-        if !clock.confirmed { return "En attente de confirmation par l'appareil." }
-        return clock.schedules!.isEmpty ? "Aucun horaire dans la mémoire de l'appareil." : "Lus dans la mémoire de l'appareil. Ils s'exécutent même iPhone éteint."
+    private func count(_ clock: DeviceClock, _ support: DriverInfo.Schedules, _ online: Bool) -> String {
+        if support.readable, online {
+            if clock.schedules == nil { return "Lecture…" }
+            if !clock.confirmed { return "Envoi…" }
+        }
+        return "\(clock.schedules?.count ?? 0) sur \(support.slots)"
     }
 
     private func row(_ schedule: DeviceSchedule, _ driver: DriverInfo?) -> some View {

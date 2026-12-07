@@ -15,16 +15,20 @@ struct LEDCoreApp: App {
             let model = AppModel.shared
             switch phase {
             case .active:
+                model.shortcuts.isForeground = true
                 model.bridge.start()
                 model.devices.connectAll()
                 model.server.start()
             case .background:
+                model.shortcuts.isForeground = false
                 // iOS suspend l'app : rien ne doit rester à moitié envoyé.
                 model.lab.stop()
                 model.lighting.stopEffect()
                 model.bridge.setScanning(false)
                 model.devices.save()
                 model.server.stop()
+                // Siri apprend les scènes et appareils ajoutés pendant cette session.
+                LEDShortcuts.updateAppShortcutParameters()
             default: break
             }
         }

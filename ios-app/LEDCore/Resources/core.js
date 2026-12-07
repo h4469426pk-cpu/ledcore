@@ -351,6 +351,7 @@ var LEDCore = (() => {
       "readSchedules",
       "setSchedule",
       "deleteSchedule",
+      "purgeSchedules",
       "resetSchedules",
       "raw"
     ],
@@ -470,6 +471,11 @@ var LEDCore = (() => {
     };
   }
   var readSlots = (slots) => slots.flatMap((bytes, slot) => isEmpty(bytes) ? [] : [readSlot(bytes, slot)]);
+  function isExpired(slot, now) {
+    const [, year, month, day, hour, minute, second, mask] = slot;
+    if (mask >> 1 !== 0 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+    return new Date(2e3 + year, month - 1, day, hour, minute, second).getTime() + 6e4 < now;
+  }
   function encode2(state, command) {
     const send = (next, payload, { read = false, coalesce = null } = {}) => ({
       state: { ...next, seq: state.seq + 1 & 255 },
@@ -484,6 +490,7 @@ var LEDCore = (() => {
         ...state,
         slots,
         schedules: readSlots(slots),
+        expiredSchedules: [],
         schedulesConfirmed: false,
         pendingTables: (state.pendingTables ?? 0) + 1,
         ...now === void 0 ? {} : { clock: { setAt: now, driftSeconds: null } }
@@ -517,7 +524,9 @@ var LEDCore = (() => {
             clock: { setAt: command.now, driftSeconds: null },
             schedulesConfirmed: false,
             pendingTables: 1,
-            partial: ""
+            partial: "",
+            expiredSchedules: [],
+            purgeTried: []
           },
           [[READ_STATE, true], [clockPayload(command.now), false], [READ_CLOCK, true], [READ_TABLE, true]]
         );
@@ -538,6 +547,13 @@ var LEDCore = (() => {
       }
       case "deleteSchedule":
         return store(replace(known(), clamp(command.slot, 0, SLOTS - 1), EMPTY_SLOT));
+      case "purgeSchedules": {
+        const expired = new Set((state.expiredSchedules ?? []).map((s) => s.slot));
+        if (!state.slots || expired.size === 0) return { state, writes: [] };
+        const result = store(state.slots.map((slot, i) => expired.has(i) ? EMPTY_SLOT : slot));
+        const tried = state.slots.filter((_, i) => expired.has(i)).map(toHex);
+        return { ...result, state: { ...result.state, purgeTried: [...state.purgeTried ?? [], ...tried] } };
+      }
       case "resetSchedules":
         return store(Array(SLOTS).fill(EMPTY_SLOT));
       case "power":
@@ -595,7 +611,10 @@ var LEDCore = (() => {
       if (slots.some((slot) => slot.length !== SLOT_SIZE || slot[0] !== YES && slot[0] !== NO)) return null;
       const pendingTables = Math.max(0, (state.pendingTables ?? 1) - 1);
       if (pendingTables > 0) return { ...state, pendingTables };
-      return { ...state, pendingTables, slots, schedules: readSlots(slots), schedulesConfirmed: true };
+      const expiredSchedules = readSlots(slots).filter(
+        ({ slot }) => isExpired(slots[slot], now) && !state.purgeTried?.includes(toHex(slots[slot]))
+      );
+      return { ...state, pendingTables, slots, schedules: readSlots(slots), schedulesConfirmed: true, expiredSchedules };
     }
     if (p.length !== 14 || p[0] !== 129 || sum8(p.slice(0, 13)) !== p[13]) return null;
     const next = { ...state, power: p[2] === 35 ? true : p[2] === 36 ? false : state.power };

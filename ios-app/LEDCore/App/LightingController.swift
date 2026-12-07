@@ -14,6 +14,7 @@ final class LightingController {
     /// Appareils réglés par l'écran ouvert. nil = tous.
     private(set) var focus: Set<UUID>?
     private(set) var scenes: [LightScene]
+    private(set) var favorites: [RGBColor]
     private(set) var running: Running?
     private(set) var problem: String?
 
@@ -29,6 +30,12 @@ final class LightingController {
         self.defaults = defaults
         self.frameInterval = frameInterval
         scenes = defaults.data(forKey: "scenes").flatMap { try? JSONDecoder().decode([LightScene].self, from: $0) } ?? []
+        favorites = defaults.data(forKey: "favorites").flatMap { try? JSONDecoder().decode([RGBColor].self, from: $0) } ?? []
+    }
+
+    func toggleFavorite(_ color: RGBColor) {
+        if favorites.contains(color) { favorites.removeAll { $0 == color } } else { favorites.append(color) }
+        if let data = try? JSONEncoder().encode(favorites) { defaults.set(data, forKey: "favorites") }
     }
 
     private func storeScenes() {
@@ -75,6 +82,12 @@ final class LightingController {
 
     func send(_ color: RGBColor) {
         send(["type": "color", "r": .number(color.r), "g": .number(color.g), "b": .number(color.b)])
+    }
+
+    /// Action rapide : allume aussi, pour qu'elle se voie sur un appareil éteint.
+    func quick(_ command: JSONValue, on ids: Set<UUID>) {
+        send(["type": "power", "on": true], to: ids)
+        send(command, to: ids)
     }
 
     private func attempt(_ commands: [JSONValue], on id: UUID) {
@@ -131,7 +144,7 @@ final class LightingController {
     func setSpeed(_ speed: Double) { running?.speed = speed }
 
     /// Retire ces appareils de l'effet en cours, qui continue sur les autres.
-    private func leaveEffect(_ ids: [UUID]) {
+    func leaveEffect(_ ids: [UUID]) {
         guard let playing = running?.devices else { return }
         let rest = playing.filter { !ids.contains($0) }
         if rest.isEmpty { return stopEffect(restore: false) }
@@ -168,14 +181,20 @@ final class LightingController {
         storeScenes()
     }
 
-    func activate(_ scene: LightScene) {
-        let wanted = connected(scene.devices.isEmpty ? targets : devices.devices.filter { scene.devices[$0.id] != nil })
+    /// Ce que la scène demande à chacun des appareils donnés.
+    static func orders(for scene: LightScene, among devices: [SavedDevice]) -> [(device: SavedDevice, commands: [JSONValue])] {
+        let concerned = scene.devices.isEmpty ? devices : devices.filter { scene.devices[$0.id] != nil }
+        return concerned.enumerated().map { ($1, scene.devices[$1.id] ?? scene.cycle[$0 % scene.cycle.count]) }
+    }
+
+    /// Sans `ids` : une scène enregistrée vise ses propres appareils, une scène fournie ceux de l'écran ouvert.
+    func activate(_ scene: LightScene, on ids: Set<UUID>? = nil) {
+        let orders = Self.orders(for: scene, among: connected(ids != nil ? members(ids) : scene.devices.isEmpty ? targets : devices.devices))
+        let wanted = orders.map(\.device)
         guard !wanted.isEmpty else { problem = "Aucun appareil de cette scène n'est connecté."; return }
         problem = nil
         leaveEffect(wanted.map(\.id))
-        for (index, device) in wanted.enumerated() {
-            attempt(scene.devices[device.id] ?? scene.cycle[index % scene.cycle.count], on: device.id)
-        }
+        for order in orders { attempt(order.commands, on: order.device.id) }
         guard let animation = scene.animation else { return }
         guard let effect = devices.engine.effects.first(where: { $0.id == animation.id }) else {
             problem = "Effet \(animation.id) absent du cœur actif."

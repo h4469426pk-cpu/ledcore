@@ -28,7 +28,7 @@ const info: DriverInfo = {
   gatt: { write: 'FF01', notify: 'FF02', writeType: 'withResponse', minIntervalMs: 40 },
   commands: [
     'connect', 'syncClock', 'query', 'power', 'color', 'brightness', 'white', 'effect', 'candle',
-    'readSchedules', 'setSchedule', 'deleteSchedule', 'resetSchedules', 'raw',
+    'readSchedules', 'setSchedule', 'deleteSchedule', 'purgeSchedules', 'resetSchedules', 'raw',
   ],
   unverifiedCommands: [],
   effects: EFFECT_NAMES.map((name, i) => ({ id: FIRST_EFFECT + i, name })),
@@ -154,6 +154,13 @@ function readSlot(bytes: number[], slot: number): Schedule {
 
 const readSlots = (slots: number[][]) => slots.flatMap((bytes, slot) => (isEmpty(bytes) ? [] : [readSlot(bytes, slot)]));
 
+/** Date précise, aucun jour de répétition, et passée depuis plus d'une minute : l'horaire de l'instant doit pouvoir se déclencher. */
+function isExpired(slot: number[], now: number): boolean {
+  const [, year, month, day, hour, minute, second, mask] = slot as [number, number, number, number, number, number, number, number];
+  if (mask >> 1 !== 0 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  return new Date(2000 + year, month - 1, day, hour, minute, second).getTime() + 60_000 < now;
+}
+
 function encode(state: DeviceState, command: Command): Encoded {
   const send = (next: DeviceState, payload: number[], { read = false, coalesce = null as string | null } = {}) => ({
     state: { ...next, seq: (state.seq + 1) & 0xff },
@@ -167,7 +174,7 @@ function encode(state: DeviceState, command: Command): Encoded {
   /** Écrit la table puis la relit : c'est la réponse de l'appareil qui fait foi. */
   const store = (slots: number[][], now?: number) => sequence(
     {
-      ...state, slots, schedules: readSlots(slots), schedulesConfirmed: false, pendingTables: (state.pendingTables ?? 0) + 1,
+      ...state, slots, schedules: readSlots(slots), expiredSchedules: [], schedulesConfirmed: false, pendingTables: (state.pendingTables ?? 0) + 1,
       ...(now === undefined ? {} : { clock: { setAt: now, driftSeconds: null } }),
     },
     [
@@ -194,7 +201,7 @@ function encode(state: DeviceState, command: Command): Encoded {
       return sequence(
         {
           ...state, power: null, lastPower: state.power ?? state.lastPower ?? null, pendingEchoes: [], clock: { setAt: command.now, driftSeconds: null },
-          schedulesConfirmed: false, pendingTables: 1, partial: '',
+          schedulesConfirmed: false, pendingTables: 1, partial: '', expiredSchedules: [], purgeTried: [],
         },
         [[READ_STATE, true], [clockPayload(command.now), false], [READ_CLOCK, true], [READ_TABLE, true]],
       );
@@ -215,6 +222,13 @@ function encode(state: DeviceState, command: Command): Encoded {
     }
     case 'deleteSchedule':
       return store(replace(known(), clamp(command.slot, 0, SLOTS - 1), EMPTY_SLOT));
+    case 'purgeSchedules': {
+      const expired = new Set((state.expiredSchedules ?? []).map((s) => s.slot));
+      if (!state.slots || expired.size === 0) return { state, writes: [] };
+      const result = store(state.slots.map((slot, i) => (expired.has(i) ? EMPTY_SLOT : slot)));
+      const tried = state.slots.filter((_, i) => expired.has(i)).map(toHex);
+      return { ...result, state: { ...result.state, purgeTried: [...(state.purgeTried ?? []), ...tried] } };
+    }
     case 'resetSchedules':
       return store(Array(SLOTS).fill(EMPTY_SLOT));
     case 'power':
@@ -281,7 +295,10 @@ function interpret(state: DeviceState, p: number[], now: number): DeviceState | 
     // Réponse à une lecture antérieure à notre dernière écriture : la suivante fera foi.
     const pendingTables = Math.max(0, (state.pendingTables ?? 1) - 1);
     if (pendingTables > 0) return { ...state, pendingTables };
-    return { ...state, pendingTables, slots, schedules: readSlots(slots), schedulesConfirmed: true };
+    const expiredSchedules = readSlots(slots).filter(
+      ({ slot }) => isExpired(slots[slot]!, now) && !state.purgeTried?.includes(toHex(slots[slot]!)),
+    );
+    return { ...state, pendingTables, slots, schedules: readSlots(slots), schedulesConfirmed: true, expiredSchedules };
   }
   if (p.length !== 14 || p[0] !== 0x81 || sum8(p.slice(0, 13)) !== p[13]) return null;
 

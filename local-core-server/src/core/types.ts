@@ -59,6 +59,10 @@ export interface DeviceState {
   slots?: number[][];
   /** Lectures d'horaires demandées et pas encore reçues. */
   pendingTables?: number;
+  /** Horaires uniques déjà passés, à supprimer avec `purgeSchedules`. */
+  expiredSchedules?: Schedule[];
+  /** Emplacements que l'appareil a déjà refusé d'effacer depuis la connexion. */
+  purgeTried?: string[];
   /** Début d'une réponse reçue en plusieurs notifications. */
   partial?: string;
 }
@@ -77,6 +81,8 @@ export type Command =
   | { type: 'readSchedules' }
   | { type: 'setSchedule'; now: number; schedule: ScheduleInput }
   | { type: 'deleteSchedule'; slot: number }
+  /** Efface les horaires de `expiredSchedules`. */
+  | { type: 'purgeSchedules' }
   /** Vide toute la mémoire d'horaires, même si elle n'a pas pu être lue. */
   | { type: 'resetSchedules' }
   | { type: 'raw'; hex: string };

@@ -100,6 +100,10 @@ final class BLEBridge {
         open(id)
     }
 
+    /// Une liaison existe, établie ou en cours.
+    func isOpen(_ id: UUID) -> Bool { sessions[id] != nil }
+    /// Tout ce qui était en file est parti.
+    func isIdle(_ id: UUID) -> Bool { sessions[id].map { !$0.pumping && $0.queue.pending.isEmpty } ?? true }
     func isExploring(_ id: UUID) -> Bool { sessions[id].map { $0.gatt == nil } ?? false }
 
     func subscribe(_ id: UUID, characteristic: String, enabled: Bool) {

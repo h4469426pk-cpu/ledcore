@@ -33,14 +33,19 @@ final class FakeTransport: BLETransport {
     ]
     var answersWrites = true
     var acceptsConnections = true
+    /// Hors de portée : iOS attend sans rien signaler.
+    var absent: Set<UUID> = []
+    var availability = BLEAvailability.ready
+    private(set) var scans = 0
     private(set) var writes: [(id: UUID, hex: String, characteristic: String, withResponse: Bool)] = []
     private(set) var connections: [UUID] = []
     private(set) var disconnections: [UUID] = []
 
-    func start() { onEvent?(.availability(.ready)) }
-    func setScanning(_ scanning: Bool) {}
+    func start() { onEvent?(.availability(availability)) }
+    func setScanning(_ scanning: Bool) { if scanning { scans += 1 } }
     func connect(_ id: UUID) {
         connections.append(id)
+        if absent.contains(id) { return }
         onEvent?(acceptsConnections ? .connected(id, services) : .disconnected(id, error: "refusé"))
     }
     func disconnect(_ id: UUID) {
