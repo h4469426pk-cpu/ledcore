@@ -5,6 +5,7 @@ final class CoreBluetoothTransport: NSObject, BLETransport {
     var onEvent: ((BLEEvent) -> Void)?
     private var central: CBCentralManager?
     private var peripherals: [UUID: CBPeripheral] = [:]
+    private var services: [UUID: CBUUID] = [:]
     /// Services dont les caractéristiques restent à découvrir.
     private var remaining: [UUID: Int] = [:]
     /// Écriture sans réponse en attente de place dans le tampon d'iOS.
@@ -25,7 +26,8 @@ final class CoreBluetoothTransport: NSObject, BLETransport {
         }
     }
 
-    func connect(_ id: UUID) {
+    func connect(_ id: UUID, service: String?) {
+        services[id] = service.flatMap { $0.isEmpty ? nil : CBUUID(string: $0) }
         guard let central, central.state == .poweredOn else { return }
         guard let peripheral = peripherals[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first else {
             onEvent?(.disconnected(id, error: "Appareil inconnu de cet iPhone : relancez une recherche"))
@@ -89,8 +91,8 @@ final class CoreBluetoothTransport: NSObject, BLETransport {
 
     private func find(_ id: UUID, _ uuid: String) -> (CBPeripheral, CBCharacteristic)? {
         guard let peripheral = peripherals[id], peripheral.state == .connected else { return nil }
-        let all = (peripheral.services ?? []).flatMap { $0.characteristics ?? [] }
-        return all.first { $0.uuid == CBUUID(string: uuid) }.map { (peripheral, $0) }
+        let same = (peripheral.services ?? []).flatMap { $0.characteristics ?? [] }.filter { $0.uuid == CBUUID(string: uuid) }
+        return (same.first { $0.service?.uuid == services[id] } ?? same.first).map { (peripheral, $0) }
     }
 
     private func ended(_ peripheral: CBPeripheral, _ error: (any Error)?) {

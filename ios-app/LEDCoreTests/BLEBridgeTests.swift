@@ -18,8 +18,8 @@ struct BLEBridgeTests {
             pauses.all.append(duration)
             await Task.yield()
         }
-        let store = try BundleStore(directory: temporaryDirectory(), embedded: embeddedBundle())
-        devices = DeviceController(engine: CoreEngine(store: store, host: .inert), bridge: bridge, log: log, defaults: temporaryDefaults())
+        let store = try driverStore()
+        devices = DeviceController(engine: CoreEngine(store: store), bridge: bridge, log: log, defaults: temporaryDefaults())
     }
 
     func add(_ id: UUID, _ driver: String) {

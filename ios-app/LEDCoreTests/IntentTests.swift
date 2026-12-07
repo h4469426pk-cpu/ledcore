@@ -15,8 +15,8 @@ struct IntentTests {
             SavedDevice(id: bar, name: "Barre", driverID: "magic-light-bar"),
             SavedDevice(id: strip, name: "Ruban", driverID: "zengge-lednetwf"),
         ]), forKey: "devices")
-        let store = try BundleStore(directory: temporaryDirectory(), embedded: embeddedBundle())
-        model = AppModel(transport: transport, store: store, pairing: nil, defaults: defaults, shortcutTimeout: .seconds(3))
+        let store = try driverStore()
+        model = AppModel(transport: transport, store: store, defaults: defaults, shortcutTimeout: .seconds(3))
     }
 
     func run(_ intent: some AppIntent) async throws {
@@ -130,10 +130,10 @@ struct IntentTests {
     // MARK: Délais et liaisons
 
     @Test func délaiStrictDeCinqSecondes() async throws {
-        let store = try BundleStore(directory: temporaryDirectory(), embedded: embeddedBundle())
+        let store = try driverStore()
         let defaults = temporaryDefaults()
         defaults.set(try JSONEncoder().encode([SavedDevice(id: bar, name: "Barre", driverID: "magic-light-bar")]), forKey: "devices")
-        let standard = AppModel(transport: transport, store: store, pairing: nil, defaults: defaults)
+        let standard = AppModel(transport: transport, store: store, defaults: defaults)
         transport.absent = [bar]
         let began = ContinuousClock.now
         await #expect(throws: ShortcutFailure.self) {

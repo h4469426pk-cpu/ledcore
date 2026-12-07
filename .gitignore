@@ -2,9 +2,9 @@
 node_modules/
 xcuserdata/
 DerivedData/
-# Code d'appairage et exports reçus de l'iPhone
-local-core-server/.ledcore/
-local-core-server/data/
+# Anciens exports et code du serveur Mac, retiré depuis
+led-drivers/.ledcore/
+led-drivers/data/
 # État local des outils
 .obsidian/
 graphify-out/*

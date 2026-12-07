@@ -59,11 +59,7 @@ struct TileView: View {
         }
         .overlay(alignment: isNarrow ? .bottom : isTall ? .topTrailing : .trailing) { if isEditing { sizeBadge(status) } }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .foregroundStyle(status.isOn ? .black : .white)
-        // Allumée : verre clair. Éteinte : verre sombre. Quelle que soit l'apparence de l'app.
-        // Pas de verre interactif : il avale le premier toucher dans le menu d'appui long.
-        .glassEffect(theme.chrome.tint(status.isOn ? .white.opacity(theme.isDark ? 0.85 : 0.65) : .black.opacity(theme.isDark ? 0.35 : 0.6)), in: .rect(cornerRadius: 24))
-        .environment(\.colorScheme, status.isOn ? .light : .dark)
+        .tileGlass(isOn: status.isOn)
         .sensoryFeedback(.impact(weight: .medium), trigger: taps)
         .animation(.smooth(duration: 0.25), value: status.isOn)
     }

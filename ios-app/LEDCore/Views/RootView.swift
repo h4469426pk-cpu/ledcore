@@ -12,6 +12,7 @@ struct RootView: View {
             Tab("Appareils", systemImage: "dot.radiowaves.left.and.right", value: .devices) { DevicesView(model: model) }
             Tab("Réglages", systemImage: "gearshape.fill", value: .settings) { SettingsView(model: model) }
         }
+        .overlay { Color.clear.waveBorder(ConcentricRectangle(), sheen: 0).ignoresSafeArea().allowsHitTesting(false) }
         .modifier(AppTheme())
         .modifier(LiveColor(lighting: model.lighting))
     }
@@ -24,21 +25,24 @@ private struct AppTheme: ViewModifier {
     }
 }
 
-/// Relève la couleur des LED deux fois par seconde : assez pour suivre un effet sans redessiner l'app à chaque trame.
+/// Caméléon : relève la couleur des LED deux fois par seconde, assez pour suivre un effet sans redessiner l'app à chaque trame.
+/// RGB Wave : une teinte par seconde, l'animation fait le reste.
 private struct LiveColor: ViewModifier {
     let lighting: LightingController
-    @AppStorage("theme.chameleon") private var enabled = false
+    @AppStorage("theme.chameleon") private var chameleon = false
+    @AppStorage("theme.wave") private var wave = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var color: RGBColor?
 
     func body(content: Content) -> some View {
         content
             .environment(\.liveColor, color)
-            .task(id: enabled) {
+            .task(id: [chameleon, wave, reduceMotion]) {
                 while !Task.isCancelled {
-                    let next = enabled ? lighting.liveColor : nil
-                    if next != color { withAnimation(.smooth(duration: 0.5)) { color = next } }
-                    guard enabled else { return }
-                    try? await Task.sleep(for: .milliseconds(500))
+                    let next = wave ? Wave.color(at: 0, .now) : chameleon ? lighting.liveColor : nil
+                    if next != color { withAnimation(wave ? .linear(duration: 1) : .smooth(duration: 0.5)) { color = next } }
+                    guard chameleon || wave, !(wave && reduceMotion) else { return }
+                    try? await Task.sleep(for: .milliseconds(wave ? 1000 : 500))
                 }
             }
     }

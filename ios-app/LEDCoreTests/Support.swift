@@ -1,15 +1,15 @@
 import Foundation
 @testable import LEDCore
 
-func embeddedBundle() throws -> Data {
-    try Data(contentsOf: Bundle.main.url(forResource: "core", withExtension: "js")!)
+func resource(_ name: String, _ type: String) throws -> Data {
+    try Data(contentsOf: Bundle.main.url(forResource: name, withExtension: type)!)
+}
+
+func driverStore(_ directory: URL = temporaryDirectory()) throws -> DriverStore {
+    try DriverStore(directory: directory, core: resource("core", "js"), builtins: resource("drivers", "json"))
 }
 
 func temporaryDirectory() -> URL { .temporaryDirectory.appending(path: UUID().uuidString) }
-
-func manifest(_ data: Data, builtAt: Int = 1) -> CoreManifest {
-    CoreManifest(sha256: BundleStore.sha256(data), size: data.count, builtAt: builtAt, apiVersion: 1, signature: "")
-}
 
 func temporaryDefaults() -> UserDefaults { UserDefaults(suiteName: UUID().uuidString)! }
 
@@ -43,7 +43,7 @@ final class FakeTransport: BLETransport {
 
     func start() { onEvent?(.availability(availability)) }
     func setScanning(_ scanning: Bool) { if scanning { scans += 1 } }
-    func connect(_ id: UUID) {
+    func connect(_ id: UUID, service: String?) {
         connections.append(id)
         if absent.contains(id) { return }
         onEvent?(acceptsConnections ? .connected(id, services) : .disconnected(id, error: "refusé"))

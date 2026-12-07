@@ -30,8 +30,8 @@ final class BLEBridge {
     }
 
     private final class Session {
-        /// nil : appareil ouvert par le Labo, sans pilote.
-        let gatt: DriverInfo.GATT?
+        /// nil : appareil ouvert par le Laboratoire, sans pilote.
+        let gatt: DriverFile.BLE?
         var queue = WriteQueue()
         var withResponse = true
         var pumping = false
@@ -41,7 +41,7 @@ final class BLEBridge {
         var write: CheckedContinuation<Void, any Error>?
         var retry: Task<Void, Never>?
         var setup: Task<Void, Never>?
-        init(gatt: DriverInfo.GATT?) { self.gatt = gatt }
+        init(gatt: DriverFile.BLE?) { self.gatt = gatt }
     }
 
     private(set) var availability = BLEAvailability.unknown
@@ -85,7 +85,7 @@ final class BLEBridge {
 
     func connect(_ id: UUID, driver: DriverInfo) {
         if let session = sessions[id] {
-            // Mêmes canaux et déjà en route : un cœur rechargé ne doit pas couper la liaison.
+            // Mêmes canaux et déjà en route : un pilote modifié ne doit pas couper la liaison.
             if session.gatt == driver.gatt, links[id] == .ready || links[id] == .connecting { return }
             drop(id)
         }
@@ -93,7 +93,7 @@ final class BLEBridge {
         open(id)
     }
 
-    /// Connexion sans pilote, pour le Labo. Ne touche pas à une liaison existante.
+    /// Connexion sans pilote, pour le Laboratoire. Ne touche pas à une liaison existante.
     func explore(_ id: UUID) {
         guard sessions[id] == nil else { return }
         sessions[id] = Session(gatt: nil)
@@ -129,7 +129,7 @@ final class BLEBridge {
     private func open(_ id: UUID) {
         links[id] = .connecting
         // Bluetooth pas encore prêt : l'événement `availability` relancera la connexion.
-        if availability == .ready { transport.connect(id) }
+        if availability == .ready { transport.connect(id, service: sessions[id]?.gatt?.service) }
     }
 
     /// Oublie la session et débloque l'écriture qui attendait une réponse.
@@ -173,7 +173,10 @@ final class BLEBridge {
     private func prepare(_ id: UUID, _ session: Session, _ found: [GATTCharacteristic]) {
         services[id] = found
         guard let gatt = session.gatt else { return ready(id, session) }
-        let properties = { (uuid: String) in found.first { $0.uuid.caseInsensitiveCompare(uuid) == .orderedSame }?.properties ?? [] }
+        let properties = { (uuid: String) in
+            let same = found.filter { $0.uuid == uuid }
+            return (same.first { $0.service == gatt.service } ?? same.first)?.properties ?? []
+        }
         let write = properties(gatt.write)
         guard write.contains("write") || write.contains("writeWithoutResponse") else {
             log.add(.error, device: id, "Canal d'écriture \(gatt.write) introuvable")
@@ -182,8 +185,8 @@ final class BLEBridge {
             transport.disconnect(id)
             return
         }
-        // Le choix du pilote, sauf si la caractéristique ne le permet pas.
-        session.withResponse = gatt.writeType == "withResponse" ? write.contains("write") : !write.contains("writeWithoutResponse")
+        // Le choix du pilote, sauf si la caractéristique ne le permet pas. Auto : avec réponse dès que c'est possible.
+        session.withResponse = gatt.writeMode == .withoutResponse ? !write.contains("writeWithoutResponse") : write.contains("write")
 
         let notify = properties(gatt.notify)
         guard notify.contains("notify") || notify.contains("indicate") else { return ready(id, session) }
@@ -220,7 +223,7 @@ final class BLEBridge {
             defer { session.pumping = false }
             while sessions[id] === session, links[id] == .ready, let write = session.queue.next() {
                 try? await send(write, to: id, session)
-                await pause(.milliseconds(max(session.gatt?.minIntervalMs ?? 20, write.delayAfterMs)))
+                await pause(.milliseconds(max(session.gatt?.intervalMs ?? 20, write.delayAfterMs)))
             }
         }
     }

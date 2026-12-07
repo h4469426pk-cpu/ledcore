@@ -12,8 +12,8 @@ struct HomeTests {
 
     init() throws {
         let bridge = BLEBridge(transport: transport, log: log, timeout: .milliseconds(200)) { _ in await Task.yield() }
-        let store = try BundleStore(directory: temporaryDirectory(), embedded: embeddedBundle())
-        devices = DeviceController(engine: CoreEngine(store: store, host: .inert), bridge: bridge, log: log, defaults: defaults)
+        let store = try driverStore()
+        devices = DeviceController(engine: CoreEngine(store: store), bridge: bridge, log: log, defaults: defaults)
         bridge.start()
         devices.add(Discovery(id: bar, name: "MELK", rssi: -40, serviceUUIDs: []), driverID: "magic-light-bar")
         devices.add(Discovery(id: strip, name: "LEDnetWF", rssi: -40, serviceUUIDs: []), driverID: "zengge-lednetwf")

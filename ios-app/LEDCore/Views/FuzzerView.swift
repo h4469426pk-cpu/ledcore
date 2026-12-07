@@ -3,7 +3,6 @@ import SwiftUI
 struct FuzzerView: View {
     let model: AppModel
     @State private var noting: Reaction.ID?
-    @State private var exporting = false
 
     private var lab: LabModel { model.lab }
     private var isIdle: Bool { lab.phase == .idle }
@@ -37,7 +36,7 @@ struct FuzzerView: View {
                     ModeSection(settings: $lab.fuzz)
                 }
                 .disabled(!isIdle)
-                ReactionsSection(lab: lab, exporting: exporting, edit: { noting = $0 }, export: { Task { await export() } })
+                ReactionsSection(lab: lab) { noting = $0 }
             }
             .themedRows()
         }
@@ -56,13 +55,6 @@ struct FuzzerView: View {
             lab.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         }
-    }
-
-    private func export() async {
-        exporting = true
-        defer { exporting = false }
-        do { lab.message = "Enregistré sur le Mac : data/\(try await model.server.upload(lab.report(), to: "/api/re/export"))" }
-        catch { lab.message = "Envoi impossible : \(error.localizedDescription)" }
     }
 }
 
@@ -157,9 +149,7 @@ private struct ModeSection: View {
 
 private struct ReactionsSection: View {
     let lab: LabModel
-    let exporting: Bool
     let edit: (Reaction.ID) -> Void
-    let export: () -> Void
 
     var body: some View {
         Section("Réactions marquées") {
@@ -174,7 +164,7 @@ private struct ReactionsSection: View {
                 .tint(.primary)
             }
             .onDelete { lab.reactions.remove(atOffsets: $0) }
-            Button("Envoyer au Mac", systemImage: "square.and.arrow.up", action: export).disabled(lab.reactions.isEmpty || exporting)
+            ShareLink("Exporter le rapport", export: .report("LEDCore fuzzer") { lab.report() }).disabled(lab.reactions.isEmpty)
         }
     }
 }

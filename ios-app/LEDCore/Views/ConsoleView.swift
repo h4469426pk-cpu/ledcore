@@ -9,7 +9,7 @@ struct ConsoleView: View {
             var link: String
             var metrics: BLEBridge.Metrics
         }
-        var coreSHA256: String
+        var drivers: [String: String]
         var devices: [Device]
         var entries: [LogStore.Entry]
     }
@@ -20,8 +20,6 @@ struct ConsoleView: View {
     @State private var kinds = Set(LogStore.Kind.allCases)
     @State private var device: UUID?
     @State private var search = ""
-    @State private var message: String?
-    @State private var exporting = false
 
     private struct Filter: Equatable {
         var kinds: Set<LogStore.Kind>
@@ -40,7 +38,6 @@ struct ConsoleView: View {
                         Text("Tous").tag(UUID?.none)
                         ForEach(model.devices.devices) { Text($0.name).tag(UUID?.some($0.id)) }
                     }
-                    if let message { Text(message).font(.footnote) }
                 }
                 Section(paused ? "Trames (en pause)" : "Trames") {
                     if shown.isEmpty { Text("Aucune trame ne correspond aux filtres.").foregroundStyle(.secondary) }
@@ -55,7 +52,7 @@ struct ConsoleView: View {
         .toolbar {
             Button(paused ? "Reprendre" : "Pause", systemImage: paused ? "play.fill" : "pause.fill") { paused.toggle() }
             Menu("Journal", systemImage: "ellipsis") {
-                Button("Envoyer au Mac", systemImage: "square.and.arrow.up") { Task { await export() } }.disabled(exporting)
+                ShareLink("Exporter en JSON", export: .report("LEDCore journal") { report })
                 Button("Effacer", systemImage: "trash", role: .destructive) {
                     model.log.clear()
                     shown = []
@@ -109,19 +106,15 @@ struct ConsoleView: View {
         }
     }
 
-    private func export() async {
-        exporting = true
-        defer { exporting = false }
-        let report = Export(
-            coreSHA256: model.engine.activeSHA256,
+    private var report: Export {
+        Export(
+            drivers: model.engine.fingerprints,
             devices: model.devices.devices.map {
                 .init(id: $0.id, name: $0.name, driverID: $0.driverID, link: (model.bridge.links[$0.id] ?? .disconnected).label,
                       metrics: model.bridge.metrics[$0.id] ?? .init())
             },
             entries: model.log.entries
         )
-        do { message = "Enregistré sur le Mac : data/\(try await model.server.upload(report, to: "/api/logs/upload"))" }
-        catch { message = "Envoi impossible : \(error.localizedDescription)" }
     }
 }
 

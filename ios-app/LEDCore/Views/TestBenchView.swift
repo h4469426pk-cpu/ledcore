@@ -19,7 +19,7 @@ struct TestBenchView: View {
         var device: SavedDevice?
         var advertisement: Discovery?
         var services: [GATTCharacteristic]
-        var coreSHA256: String
+        var drivers: [String: String]
         var note: String
         var reactions: [Reaction]
         var log: [LogStore.Entry]
@@ -71,7 +71,7 @@ struct TestBenchView: View {
                 }
                 Section("Rapport") {
                     TextField("Ce que vous avez observé", text: $note, axis: .vertical)
-                    Button("Envoyer au Mac") { Task { await upload(device, driver) } }.disabled(results.isEmpty)
+                    ShareLink("Exporter le rapport", export: .report("LEDCore essais \(device.name)") { report(device, driver) }).disabled(results.isEmpty)
                     if let message { Text(message).foregroundStyle(.secondary) }
                 }
             } else {
@@ -122,10 +122,10 @@ struct TestBenchView: View {
         } catch { message = error.localizedDescription }
     }
 
-    private func upload(_ device: SavedDevice, _ driver: DriverInfo) async {
-        let report = Report(
+    private func report(_ device: SavedDevice, _ driver: DriverInfo) -> Report {
+        Report(
             device: device, advertisement: model.bridge.discoveries[id], services: model.bridge.services[id] ?? [],
-            coreSHA256: model.engine.activeSHA256, note: note,
+            drivers: model.engine.fingerprints, note: note,
             reactions: steps(driver).compactMap { step in
                 results[step.id].map {
                     Report.Reaction(step: step.id, expected: step.expected, frames: sent[step.id] ?? [], worked: $0)
@@ -133,7 +133,5 @@ struct TestBenchView: View {
             },
             log: model.log.entries.filter { $0.device == id }
         )
-        do { message = "Enregistré sur le Mac : data/\(try await model.server.upload(report, to: "/api/re/export"))" }
-        catch { message = error.localizedDescription }
     }
 }

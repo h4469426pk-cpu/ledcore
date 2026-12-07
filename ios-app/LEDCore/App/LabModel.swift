@@ -104,7 +104,7 @@ nonisolated struct Reaction: Codable, Equatable, Identifiable, Sendable {
     var note: String
 }
 
-/// État du Labo : appareil étudié, trame en cours, bibliothèque et fuzzer.
+/// État du Laboratoire : appareil étudié, trame en cours, bibliothèque et fuzzer.
 @Observable
 final class LabModel {
     enum Phase: Equatable { case idle, running, paused }
@@ -121,7 +121,7 @@ final class LabModel {
         var fuzz: FuzzSettings
         var stepsSent: Int
         var stepsPlanned: Int
-        var coreSHA256: String
+        var drivers: [String: String]
         var reactions: [Reaction]
         var log: [LogStore.Entry]
     }
@@ -305,7 +305,7 @@ final class LabModel {
         Report(
             device: targetName, driverID: driver?.id, advertisement: target.flatMap { bridge.discoveries[$0] }, services: services,
             characteristic: writeChannel, base: hex, checksum: checksum, fuzz: fuzz, stepsSent: stepsSent, stepsPlanned: plan.count,
-            coreSHA256: devices.engine.activeSHA256, reactions: reactions, log: log.entries.filter { $0.device == target }
+            drivers: devices.engine.fingerprints, reactions: reactions, log: log.entries.filter { $0.device == target }
         )
     }
 }

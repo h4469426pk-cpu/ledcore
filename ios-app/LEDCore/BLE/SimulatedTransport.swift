@@ -33,7 +33,7 @@ final class SimulatedTransport: BLETransport {
 
     func start() { later(0, .availability(.ready)) }
     func setScanning(_ scanning: Bool) { if scanning { Self.devices.forEach { later(300, .discovered($0)) } } }
-    func connect(_ id: UUID) {
+    func connect(_ id: UUID, service: String?) {
         later(200, .connected(id, id == Self.devices[0].id ? [
             GATTCharacteristic(service: "FFF0", uuid: "FFF4", properties: ["notify"]),
             GATTCharacteristic(service: "FFF0", uuid: "FFF3", properties: ["read", "writeWithoutResponse"]),

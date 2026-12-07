@@ -10,7 +10,7 @@ nonisolated struct SavedDevice: Codable, Equatable, Identifiable, Sendable {
     var icon: String?
     var driverID: String
     var mac: String?
-    /// État tenu par le cœur JS.
+    /// État tenu par le pilote JS.
     var state: JSONValue?
 }
 
@@ -38,7 +38,7 @@ final class DeviceController {
             _ = try? self?.send(["type": "connect", "now": Self.now], to: id)
         }
         bridge.onReceive = { [weak self] id, characteristic, bytes in
-            // Le Labo peut écouter d'autres canaux : le pilote ne connaît que le sien.
+            // Le Laboratoire peut écouter d'autres canaux : le pilote ne connaît que le sien.
             guard let self, let device = device(id), driver(device.driverID)?.gatt.notify == characteristic else { return }
             receive(bytes, from: id)
         }
@@ -50,6 +50,12 @@ final class DeviceController {
     func device(_ id: UUID) -> SavedDevice? { devices.first { $0.id == id } }
 
     func connectAll() { devices.filter { !released.contains($0.id) }.forEach { connect($0) } }
+
+    /// Après une modification des pilotes : nouveaux canaux, ou pilote disparu.
+    func driversChanged() {
+        for device in devices where driver(device.driverID) == nil { bridge.disconnect(device.id) }
+        connectAll()
+    }
 
     func disconnect(_ id: UUID) {
         released.insert(id)
@@ -102,7 +108,7 @@ final class DeviceController {
     func connect(_ device: SavedDevice) {
         released.remove(device.id)
         guard let driver = driver(device.driverID) else {
-            log.add(.error, device: device.id, "Pilote \(device.driverID) absent du cœur actif")
+            log.add(.error, device: device.id, "Pilote \(device.driverID) indisponible : \(engine.problems[device.driverID] ?? "absent de la base")")
             return
         }
         bridge.connect(device.id, driver: driver)

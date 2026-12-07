@@ -24,7 +24,7 @@ struct LabView: View {
         }
         .themedBackground()
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Labo BLE")
+        .navigationTitle("Laboratoire")
     }
 }
 

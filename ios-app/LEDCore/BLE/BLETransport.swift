@@ -39,7 +39,8 @@ protocol BLETransport: AnyObject {
     var onEvent: ((BLEEvent) -> Void)? { get set }
     func start()
     func setScanning(_ scanning: Bool)
-    func connect(_ id: UUID)
+    /// `service` départage deux caractéristiques de même UUID.
+    func connect(_ id: UUID, service: String?)
     func disconnect(_ id: UUID)
     func subscribe(_ id: UUID, characteristic: String, enabled: Bool)
     /// La valeur arrive par `received`.

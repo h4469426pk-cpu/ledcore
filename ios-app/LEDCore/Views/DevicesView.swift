@@ -44,7 +44,7 @@ struct DevicesView: View {
                                 .contentShape(.rect)
                             }
                             .tint(.primary)
-                            .accessibilityHint("Appairer")
+                            .accessibilityHint("Choisir son protocole")
                         }
                         Toggle("Afficher les appareils non reconnus", isOn: $showAll)
                     } header: {
@@ -61,7 +61,7 @@ struct DevicesView: View {
             .refreshable { await measure() }
             .toolbar { Button("Actualiser", systemImage: "arrow.clockwise") { Task { await measure() } } }
         }
-        .sheet(item: $pairing) { PairingView(model: model, discovery: $0) }
+        .sheet(item: $pairing) { ProtocolPickerSheet(model: model, discovery: $0) }
         // Sur la pile entière : revenir d'une fiche ne relance pas le tri.
         .task {
             await measure()
@@ -142,87 +142,6 @@ extension Collection<Discovery> {
     /// Classés par tranches de 10 dBm, puis par identifiant : la liste ne saute pas à chaque annonce.
     var byProximity: [Discovery] {
         sorted { ($1.rssi / 10, $0.id.uuidString) < ($0.rssi / 10, $1.id.uuidString) }
-    }
-}
-
-/// Associe un appareil à un pilote, puis le fait clignoter pour vérifier que c'est le bon.
-private struct PairingView: View {
-    let model: AppModel
-    let discovery: Discovery
-    @Environment(\.dismiss) private var dismiss
-    @State private var driverID = ""
-    @State private var name = ""
-    @State private var icon = ""
-    @State private var blinking = false
-
-    private var device: SavedDevice? { model.devices.device(discovery.id) }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Group {
-                    Section {
-                        LabeledContent("Nom Bluetooth", value: discovery.name ?? "Sans nom")
-                        LabeledContent("Signal") { SignalLabel(rssi: discovery.rssi) }
-                        Picker("Pilote", selection: $driverID) {
-                            Text("À choisir").tag("")
-                            ForEach(model.engine.drivers) { Text($0.name).tag($0.id) }
-                        }
-                        .disabled(device != nil)
-                    } footer: {
-                        if device == nil { Text("L'appareil clignotera deux fois : vous saurez si c'est le vôtre ou celui du voisin.") }
-                    }
-                    if let device {
-                        let link = model.bridge.links[device.id] ?? .disconnected
-                        Section {
-                            LabeledContent("État", value: blinking ? "Clignote…" : link.label)
-                            Button("Faire clignoter", systemImage: "lightbulb.max") { Task { await blink() } }.disabled(link != .ready || blinking)
-                            Button("Ce n'est pas le bon", systemImage: "xmark", role: .destructive) {
-                                model.devices.remove(device.id)
-                                dismiss()
-                            }
-                        }
-                        Section("Nom dans l'app") { TextField("Nom", text: $name) }
-                        Section("Icône") { IconPicker(selection: $icon) }
-                    } else {
-                        Button("Appairer et faire clignoter") { model.devices.add(discovery, driverID: driverID) }.disabled(driverID.isEmpty)
-                    }
-                }
-                .themedRows()
-            }
-            .themedBackground()
-            .navigationTitle("Appairer")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if device == nil { Button("Annuler", systemImage: "xmark") { dismiss() } }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if let device {
-                        Button("Terminer", systemImage: "checkmark") {
-                            model.devices.rename(device.id, to: name)
-                            model.devices.setIcon(device.id, icon)
-                            dismiss()
-                        }
-                    }
-                }
-            }
-            .onAppear { driverID = model.engine.match(discovery)?.driverId ?? "" }
-            .onChange(of: device?.id) {
-                guard let device else { return }
-                name = device.name
-                icon = model.devices.icon(device)
-            }
-            .task(id: model.bridge.links[discovery.id] == .ready) {
-                if device != nil, model.bridge.links[discovery.id] == .ready { await blink() }
-            }
-        }
-    }
-
-    private func blink() async {
-        blinking = true
-        await model.devices.blink(discovery.id)
-        blinking = false
     }
 }
 

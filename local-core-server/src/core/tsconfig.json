@@ -1,6 +1,0 @@
-{
-  // Le cœur tourne dans JavaScriptCore : ni API Node (Buffer…), ni API navigateur.
-  "extends": "../../tsconfig.json",
-  "compilerOptions": { "target": "es2022", "lib": ["es2022"], "types": [] },
-  "include": ["."]
-}

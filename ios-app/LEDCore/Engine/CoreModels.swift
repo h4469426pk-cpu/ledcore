@@ -1,7 +1,7 @@
 import Foundation
 
-/// JSON libre : l'état et les commandes appartiennent au cœur JS. L'app les transporte sans les figer,
-/// un bundle rechargé peut donc ajouter des champs sans recompiler l'app.
+/// JSON libre : l'état et les commandes appartiennent aux pilotes JS. L'app les transporte sans les figer,
+/// un pilote modifié peut donc ajouter des champs sans recompiler l'app.
 nonisolated enum JSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
@@ -57,13 +57,8 @@ nonisolated extension JSONValue: ExpressibleByStringLiteral, ExpressibleByIntege
     init(arrayLiteral elements: JSONValue...) { self = .array(elements) }
 }
 
-nonisolated struct DriverInfo: Codable, Equatable, Identifiable, Sendable {
-    struct GATT: Codable, Equatable, Sendable {
-        var write: String
-        var notify: String
-        var writeType: String
-        var minIntervalMs: Int
-    }
+/// Un pilote en service : les réglages de sa fiche et ce que son code déclare savoir faire.
+nonisolated struct DriverInfo: Equatable, Identifiable, Sendable {
     struct Effect: Codable, Equatable, Sendable {
         var id: Int
         var name: String
@@ -74,25 +69,50 @@ nonisolated struct DriverInfo: Codable, Equatable, Identifiable, Sendable {
         var readable: Bool
         var once: Bool
     }
+    struct Features: Codable, Equatable, Sendable {
+        var commands: [String]
+        var unverifiedCommands: [String]
+        var effects: [Effect]
+        var effectIdRange: [Int]
+        var schedules: Schedules?
+    }
     var id: String
     var name: String
-    var icon: String?
-    var gatt: GATT
+    var icon: String
+    var gatt: DriverFile.BLE
     var commands: [String]
     var unverifiedCommands: [String]
     var effects: [Effect]
     var effectIdRange: [Int]
-    /// nil : cœur antérieur aux horaires.
+    /// nil : pas d'horaires.
     var schedules: Schedules?
+
+    init(_ file: DriverFile, _ features: Features) {
+        id = file.id
+        name = file.name
+        icon = file.icon
+        gatt = file.ble
+        commands = features.commands
+        unverifiedCommands = features.unverifiedCommands
+        effects = features.effects
+        effectIdRange = features.effectIdRange
+        schedules = features.schedules
+    }
 }
 
-/// Une écriture BLE décidée par le cœur. Voir `Write` dans local-core-server/src/core/types.ts.
+/// Trames produites par une commande pendant l'essai d'un pilote.
+nonisolated struct DriverCheck: Codable, Equatable, Sendable {
+    var command: String
+    var frames: [String]
+}
+
+/// Une écriture BLE décidée par le cœur. Voir `Write` dans led-drivers/src/types.ts.
 nonisolated struct CoreWrite: Codable, Equatable, Sendable {
     var bytes: [UInt8]
     var delayAfterMs: Int = 0
     var coalesce: String?
     var verified: Bool = true
-    /// Labo : autre canal que celui du pilote.
+    /// Laboratoire : autre canal que celui du pilote.
     var characteristic: String?
     var withResponse: Bool?
 }
@@ -126,14 +146,6 @@ nonisolated struct DriverMatch: Codable, Equatable, Sendable {
     var confidence: String
     var mac: String?
     var productId: Int?
-}
-
-nonisolated struct CoreManifest: Codable, Equatable, Sendable {
-    var sha256: String
-    var size: Int
-    var builtAt: Int
-    var apiVersion: Int
-    var signature: String
 }
 
 nonisolated extension Sequence<UInt8> {

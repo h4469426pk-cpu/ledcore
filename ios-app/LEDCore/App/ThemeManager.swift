@@ -55,7 +55,7 @@ enum ThemePalette: String, CaseIterable, Identifiable {
 }
 
 extension EnvironmentValues {
-    /// Couleur des LED suivie par le mode Caméléon ; nil quand il est coupé ou que rien n'est allumé.
+    /// Couleur imposée par un mode dynamique : celle des LED (Caméléon) ou de la vague (RGB Wave). nil : la palette.
     @Entry var liveColor: RGBColor?
 }
 
@@ -65,6 +65,7 @@ struct ThemeManager: DynamicProperty {
     @AppStorage("theme.glass") var opacity = GlassOpacity.standard
     @AppStorage("theme.palette") var palette = ThemePalette.neutral
     @AppStorage("theme.chameleon") var chameleon = false
+    @AppStorage("theme.wave") var wave = false
     @Environment(\.liveColor) private var liveColor
     @Environment(\.colorScheme) private var scheme
 
@@ -117,8 +118,11 @@ struct ThemeBackground: View {
             // Le noir absolu éteint les pixels : pas de lueur.
             if theme.appearance != .oled {
                 let strength = theme.isDark ? 0.4 : 0.3
-                RadialGradient(colors: [theme.glow.0.opacity(strength), .clear], center: .topLeading, startRadius: 0, endRadius: 460)
-                RadialGradient(colors: [theme.glow.1.opacity(strength), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 520)
+                // Vu à travers le verre des barres, des boutons et des tuiles. Discret : les textes gris sont posés dessus.
+                if theme.wave { WaveGradient { $0.opacity(strength / 2) } } else {
+                    RadialGradient(colors: [theme.glow.0.opacity(strength), .clear], center: .topLeading, startRadius: 0, endRadius: 460)
+                    RadialGradient(colors: [theme.glow.1.opacity(strength), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 520)
+                }
             }
         }
         .ignoresSafeArea()
@@ -133,6 +137,7 @@ private struct Card: ViewModifier {
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.surface, in: .rect(cornerRadius: 24))
+            .waveBorder(.rect(cornerRadius: 24))
     }
 }
 
@@ -147,7 +152,23 @@ private struct Prominent: ViewModifier {
     func body(content: Content) -> some View { content.buttonStyle(.glassProminent).foregroundStyle(theme.onAccent) }
 }
 
+/// Allumée : verre clair. Éteinte : verre sombre. Quelle que soit l'apparence de l'app.
+/// Pas de verre interactif : il avale le premier toucher dans le menu d'appui long.
+private struct TileGlass: ViewModifier {
+    let isOn: Bool
+    let cornerRadius: CGFloat
+    var theme = ThemeManager()
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(isOn ? .black : .white)
+            .waveBorder(.rect(cornerRadius: cornerRadius))
+            .glassEffect(theme.chrome.tint(isOn ? .white.opacity(theme.isDark ? 0.85 : 0.65) : .black.opacity(theme.isDark ? 0.35 : 0.6)), in: .rect(cornerRadius: cornerRadius))
+            .environment(\.colorScheme, isOn ? .light : .dark)
+    }
+}
+
 extension View {
+    func tileGlass(isOn: Bool, cornerRadius: CGFloat = 24) -> some View { modifier(TileGlass(isOn: isOn, cornerRadius: cornerRadius)) }
     func card() -> some View { modifier(Card()) }
     /// À poser sur le contenu d'une liste.
     func themedRows() -> some View { modifier(ThemedRows()) }

@@ -1,148 +1,196 @@
 import Foundation
 import Observation
 
-/// Fait tourner le cœur JS actif, l'active, le remplace et revient en arrière si nécessaire.
+/// Fait tourner les pilotes de la base locale, chacun dans son contexte, et revient en arrière si l'un d'eux est fautif.
 @Observable
 final class CoreEngine {
+    /// Tous les pilotes enregistrés, même ceux qui ne se chargent pas.
+    private(set) var library: [DriverFile] = []
+    /// Ceux qui fonctionnent.
     private(set) var drivers: [DriverInfo] = []
     private(set) var effects: [SoftwareEffect] = []
-    /// nil = bundle de secours embarqué dans l'app.
-    private(set) var active: CoreManifest?
-    private(set) var lastProblem: String?
+    private(set) var problems: [String: String] = [:]
 
-    @ObservationIgnored private let store: BundleStore
-    @ObservationIgnored private let host: CoreHost
-    @ObservationIgnored private var runtime: CoreRuntime?
-    @ObservationIgnored private var code = ""
+    @ObservationIgnored private let store: DriverStore
+    @ObservationIgnored private let log: (String) -> Void
+    /// Secondes au-delà desquelles un pilote est considéré comme bloqué.
+    @ObservationIgnored private let freezeLimit: TimeInterval
+    /// Noyau sans pilote, pour les effets logiciels.
+    @ObservationIgnored private var base: CoreRuntime?
+    @ObservationIgnored private var active: [String: (file: DriverFile, info: DriverInfo, runtime: CoreRuntime)] = [:]
+    /// Versions plus sûres, pas encore essayées.
+    @ObservationIgnored private var fallbacks: [String: [DriverFile]] = [:]
 
-    init(store: BundleStore, host: CoreHost) {
+    init(store: DriverStore, freezeLimit: TimeInterval = 2, log: @escaping (String) -> Void = { _ in }) {
         self.store = store
-        self.host = host
-        if let crashed = store.index.trial {
-            lastProblem = "L'app s'est arrêtée en activant \(crashed.prefix(12)) : version précédente rétablie."
-            try? store.reject(crashed)
+        self.freezeLimit = freezeLimit
+        self.log = log
+        do {
+            let base = try CoreRuntime(core: store.core, driver: nil, log: log)
+            effects = try base.call("softwareEffects", [])
+            self.base = base
+        } catch { problems[""] = "Noyau inutilisable : \(error.localizedDescription)" }
+        for driver in store.all() {
+            if store.isBlocked(driver.id) { problems[driver.id] = "Cette version avait bloqué l'app : elle est désactivée. Corrigez son code puis enregistrez." }
+            load(driver.id, store.versions(driver.id))
         }
-        loadBest()
+        refresh()
     }
 
-    /// Actif, puis précédent, puis bundle embarqué.
-    private func loadBest() {
-        while let manifest = store.index.active {
+    private func load(_ id: String, _ versions: [DriverFile]) {
+        active[id] = nil
+        fallbacks[id] = []
+        for (index, file) in versions.enumerated() {
             do {
-                try load(try store.code(for: manifest), manifest)
+                active[id] = try guarded(file) {
+                    let runtime = try CoreRuntime(core: store.core, driver: file, log: log)
+                    return (file, DriverInfo(file, try runtime.call("describe", [])), runtime)
+                }
+                fallbacks[id] = Array(versions.dropFirst(index + 1))
                 return
-            } catch {
-                lastProblem = error.localizedDescription
-                // Sans index enregistrable, inutile d'insister : on passe au bundle embarqué.
-                guard (try? store.reject(manifest.sha256)) != nil else { break }
-            }
-        }
-        do {
-            try load(store.embeddedCode, nil)
-        } catch {
-            lastProblem = "Bundle de secours inutilisable : \(error.localizedDescription)"
+            } catch { problems[id] = error.localizedDescription }
         }
     }
 
-    private func load(_ code: String, _ manifest: CoreManifest?) throws {
-        let next = try CoreRuntime(code: code, host: host)
-        runtime = next
-        self.code = code
-        drivers = next.drivers
-        effects = next.effects
-        active = manifest
+    private func refresh() {
+        library = store.all()
+        drivers = library.compactMap { active[$0.id]?.info }
     }
 
-    var activeSHA256: String { active?.sha256 ?? store.index.embedded }
+    // MARK: Base de pilotes
 
-    func wants(_ manifest: CoreManifest) -> Bool {
-        manifest.sha256 != activeSHA256 && !store.index.rejected.contains(manifest.sha256)
+    func isBuiltin(_ id: String) -> Bool { store.builtin(id) != nil }
+    func isModified(_ driver: DriverFile) -> Bool { store.builtin(driver.id).map { $0 != driver } ?? false }
+
+    /// Exécute tout ce que le pilote déclare dans un contexte jetable. Renvoie les trames produites.
+    func test(_ driver: DriverFile) async throws -> [DriverCheck] {
+        try await CoreRuntime.validate(try driver.validated(), core: store.core)
     }
 
-    /// Redonne une chance aux bundles refusés (synchronisation forcée) et accepte un bundle plus ancien.
-    func forgetRejections() {
-        try? store.update {
-            $0.rejected = []
-            $0.newestBuiltAt = 0
+    /// Seule entrée de la base : rien n'est enregistré sans avoir passé l'essai.
+    func save(_ driver: DriverFile) async throws {
+        let driver = try driver.validated()
+        _ = try await test(driver)
+        try store.save(driver, currentIsFaulty: problems[driver.id] != nil)
+        activate(driver.id)
+    }
+
+    func delete(_ id: String) throws {
+        guard !isBuiltin(id) else { return }
+        try store.delete(id)
+        active[id] = nil
+        problems[id] = nil
+        refresh()
+    }
+
+    /// Remet les pilotes intégrés d'origine. Les pilotes personnels ne sont pas touchés.
+    func resetBuiltins(_ ids: Set<String>? = nil) throws {
+        for builtin in store.builtins where ids?.contains(builtin.id) ?? true {
+            try store.reset(builtin)
+            activate(builtin.id)
         }
     }
 
-    /// Installe un bundle dont la signature a déjà été vérifiée. En cas d'échec, le bundle actif n'est pas touché.
-    func install(_ data: Data, manifest: CoreManifest) async throws {
-        guard data.count == manifest.size, BundleStore.sha256(data) == manifest.sha256 else {
-            // Transfert abîmé : le bundle lui-même n'est pas en cause, on ne le met pas sur liste noire.
-            throw CoreError.invalidBundle("empreinte SHA-256 incorrecte")
-        }
-        guard manifest.builtAt >= store.index.newestBuiltAt else {
-            throw CoreError.invalidBundle("plus ancien que le dernier installé")
-        }
-        do {
-            let code = String(decoding: data, as: UTF8.self)
-            try await CoreRuntime.validate(code)
-            try store.save(data, sha256: manifest.sha256)
-            try store.update { $0.trial = manifest.sha256 }
-            try load(code, manifest)
-            try store.update { index in
-                if index.active?.sha256 != manifest.sha256 { index.previous = index.active }
-                index.active = manifest
-                index.trial = nil
-                index.newestBuiltAt = manifest.builtAt
-            }
-            lastProblem = nil
-        } catch {
-            lastProblem = error.localizedDescription
-            if error is CoreError { try? store.reject(manifest.sha256) }
-            throw error
-        }
+    private func activate(_ id: String) {
+        problems[id] = nil
+        load(id, store.versions(id))
+        refresh()
     }
 
-    // MARK: Appels
+    /// Versions utilisées, pour les rapports.
+    var fingerprints: [String: String] { active.mapValues(\.file.fingerprint) }
 
-    func match(_ discovery: Discovery) -> DriverMatch? {
+    // MARK: Reconnaissance
+
+    /// Pilotes qui correspondent à l'annonce, du plus probable au moins probable.
+    func matches(_ discovery: Discovery) -> [DriverMatch] {
+        let name = discovery.name ?? ""
         let ad: JSONValue = [
             "name": discovery.name.map(JSONValue.string) ?? .null,
             "serviceUUIDs": .array(discovery.serviceUUIDs.map(JSONValue.string)),
             "manufacturerData": discovery.manufacturerData.map { .array($0.map { .number(Double($0)) }) } ?? .null,
         ]
-        let result: DriverMatch?? = try? call("match", [ad])
-        return result ?? nil
+        let found = drivers.compactMap { info -> (match: DriverMatch, score: Int)? in
+            guard let (file, _, runtime) = active[info.id] else { return nil }
+            struct Hint: Decodable { var confidence: String; var mac: String?; var productId: Int? }
+            let hint: Hint? = try? guarded(file) { try runtime.call("match", [ad]) }
+            let keyword = file.keywords.filter { Self.mentions($0, in: name) }.max { $0.count < $1.count }
+            let service = file.serviceUUIDs.contains { uuid in discovery.serviceUUIDs.contains { $0.caseInsensitiveCompare(uuid) == .orderedSame } }
+            guard hint != nil || keyword != nil || service else { return nil }
+            let certain = keyword != nil || hint?.confidence == "certain"
+            return (
+                DriverMatch(driverId: info.id, confidence: certain ? "certain" : "possible", mac: hint?.mac, productId: hint?.productId),
+                (certain ? 1000 : 0) + (keyword?.count ?? 0)
+            )
+        }
+        return found.enumerated().sorted { ($1.element.score, $0.offset) < ($0.element.score, $1.offset) }.map(\.element.match)
     }
 
+    func match(_ discovery: Discovery) -> DriverMatch? { matches(discovery).first }
+
+    /// Au début d'un mot : « ELK- » ne reconnaît pas « BELK-1 ».
+    static func mentions(_ keyword: String, in name: String) -> Bool {
+        var start = name.startIndex
+        while let range = name.range(of: keyword, options: .caseInsensitive, range: start..<name.endIndex) {
+            if range.lowerBound == name.startIndex { return true }
+            let before = name[name.index(before: range.lowerBound)]
+            if !before.isLetter && !before.isNumber { return true }
+            start = name.index(after: range.lowerBound)
+        }
+        return false
+    }
+
+    // MARK: Appels
+
     func encode(driver: String, state: JSONValue?, command: JSONValue) throws -> Encoded {
-        try call("encode", [.string(driver), state ?? .null, command])
+        try call(driver, "encode", [state ?? .null, command])
     }
 
     func decode(driver: String, state: JSONValue?, bytes: [UInt8]) throws -> JSONValue? {
-        try call("decode", [.string(driver), state ?? .null, .array(bytes.map { .number(Double($0)) })])
+        try call(driver, "decode", [state ?? .null, .array(bytes.map { .number(Double($0)) })])
     }
 
     func render(_ effect: String, phase: Double, rgb: RGBColor, index: Int, count: Int) throws -> RGBColor {
-        try call("renderEffect", [.string(effect), [
+        guard let base else { throw CoreError.invalidDriver(problems[""] ?? "noyau absent") }
+        return try base.call("renderEffect", [.string(effect), [
             "phase": .number(phase), "rgb": rgb.json, "index": .number(Double(index)), "count": .number(Double(count)),
         ]])
     }
 
-    /// Outils du Labo. Contexte jetable : une faute dans un checksum saisi à la main ne doit ni bloquer l'app,
-    /// ni être prise pour un bug du bundle et déclencher un retour arrière.
+    /// Outils du Laboratoire. Contexte jetable : une faute dans un checksum saisi à la main ne doit pas bloquer l'app.
     func lab<Result: Decodable & Sendable>(_ tool: String, _ arguments: [JSONValue]) async throws -> Result {
-        let code = code
+        let core = store.core
         return try await CoreRuntime.sandboxed(timeout: 3, onTimeout: .script(name: "Timeout", message: "Le script ne répond pas")) {
-            try CoreRuntime(code: code, host: .inert).call("lab.\(tool)", arguments)
+            try CoreRuntime(core: core, driver: nil, log: { _ in }).call("lab.\(tool)", arguments)
         }
     }
 
-    /// Un bug du bundle téléchargé déclenche le retour arrière, puis l'appel est refait une fois.
-    private func call<Result: Decodable>(_ path: String, _ arguments: [JSONValue]) throws -> Result {
-        guard let runtime else { throw CoreError.invalidBundle(lastProblem ?? "aucun cœur chargé") }
+    /// Une faute du pilote charge sa version précédente, puis l'appel est refait.
+    private func call<Result: Decodable>(_ id: String, _ path: String, _ arguments: [JSONValue]) throws -> Result {
+        guard let (file, _, runtime) = active[id] else { throw CoreError.invalidDriver(problems[id] ?? "« \(id) » absent de la base") }
         do {
-            return try runtime.call(path, arguments)
-        } catch let error as CoreError where error.isBundleFault && active != nil {
-            let faulty = active!.sha256
-            try? store.reject(faulty)
-            if store.index.active?.sha256 == faulty { throw error }
-            loadBest()
-            lastProblem = "Retour arrière après une erreur de \(faulty.prefix(12)) : \(error.localizedDescription)"
-            return try call(path, arguments)
+            return try guarded(file) { try runtime.call(path, arguments) }
+        } catch let error as CoreError where error.isDriverFault {
+            let older = fallbacks[id] ?? []
+            problems[id] = (older.isEmpty ? "Erreur : " : "Version précédente rétablie après une erreur : ") + error.localizedDescription
+            if older.isEmpty { throw error }
+            load(id, older)
+            refresh()
+            return try call(id, path, arguments)
         }
+    }
+
+    /// iOS ne sait pas interrompre un script : s'il fige l'app, une marque l'écarte du prochain lancement.
+    private func guarded<Result>(_ file: DriverFile, _ body: () throws -> Result) rethrows -> Result {
+        if store.builtin(file.id) == file { return try body() }
+        let alarm = Self.alarm(store.blockFlag(file.id), after: freezeLimit)
+        defer { alarm.cancel() }
+        return try body()
+    }
+
+    private nonisolated static func alarm(_ flag: URL, after delay: TimeInterval) -> DispatchWorkItem {
+        let item = DispatchWorkItem { try? Data().write(to: flag) }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay, execute: item)
+        return item
     }
 }

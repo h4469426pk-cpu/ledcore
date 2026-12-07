@@ -4,20 +4,9 @@
 <dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>LEDCore utilise le Bluetooth pour trouver et piloter vos barres et rubans LED.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>LEDCore cherche votre Mac sur le réseau local pour mettre à jour ses pilotes LED.</string>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_ledcore._tcp</string>
-	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>
 	</array>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
 </dict>
 </plist>

@@ -13,8 +13,8 @@ struct LabTests {
     init() throws {
         let log = LogStore()
         bridge = BLEBridge(transport: transport, log: log, timeout: .milliseconds(200)) { _ in await Task.yield() }
-        let store = try BundleStore(directory: temporaryDirectory(), embedded: embeddedBundle())
-        devices = DeviceController(engine: CoreEngine(store: store, host: .inert), bridge: bridge, log: log, defaults: defaults)
+        let store = try driverStore()
+        devices = DeviceController(engine: CoreEngine(store: store), bridge: bridge, log: log, defaults: defaults)
         lab = LabModel(devices: devices, lighting: LightingController(devices: devices, defaults: defaults), log: log, defaults: defaults)
         bridge.start()
         devices.add(Discovery(id: bar, name: "Barre", rssi: -40, serviceUUIDs: []), driverID: "magic-light-bar")
@@ -41,16 +41,14 @@ struct LabTests {
     }
 
     @Test func unScriptFautifNeTouchePasAuCœur() async {
-        let data = (try! embeddedBundle()) + Data("\n// v2\n".utf8)
-        try? await devices.engine.install(data, manifest: manifest(data))
-        let active = devices.engine.activeSHA256
+        let active = devices.engine.fingerprints
         lab.checksum.kind = .custom
         for source in ["return inconnu", "return (", "null.x", "while (true) {}"] {
             lab.checksum.source = source
             await #expect(throws: (any Error).self) { try await lab.sealed() }
         }
-        #expect(devices.engine.activeSHA256 == active)
-        #expect(devices.engine.lastProblem == nil)
+        #expect(devices.engine.fingerprints == active)
+        #expect(devices.engine.problems.isEmpty)
     }
 
     @Test func leFuzzerEnvoieLePlanPuisLaTrameDeBase() async {

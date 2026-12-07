@@ -1,0 +1,19 @@
+{
+  "name": "led-drivers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc -p src/tsconfig.json && tsc -p tsconfig.json",
+    "build": "npm run typecheck && node build.ts",
+    "test": "npm run typecheck && node --test \"test/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
