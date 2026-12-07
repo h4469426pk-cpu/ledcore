@@ -106,12 +106,38 @@ D'autres appareils au nom semblable peuvent fonctionner, sans garantie. Pour les
 
 ## Installation
 
-LEDCore n'est pas sur l'App Store : il faut compiler l'app soi-même.
+LEDCore n'est pas sur l'App Store. Deux possibilités :
+
+- [installer l'IPA](#installer-lipa-avec-un-store-alternatif), sans Xcode ;
+- [compiler l'app](#compiler-avec-xcode) vous-même.
+
+Dans les deux cas, il faut un iPhone sous iOS 26 ou plus récent.
+
+### Installer l'IPA avec un store alternatif
+
+L'IPA fourni n'est **pas signé** : iOS refuse de l'installer tel quel. Un outil comme [AltStore Classic](https://faq.altstore.io), [SideStore](https://sidestore.io) ou [Sideloadly](https://sideloadly.io) le signe avec votre propre compte Apple, puis l'installe.
+
+1. Installez l'un de ces outils en suivant son guide officiel.
+2. Téléchargez `LEDCore-x.y.z.ipa` depuis la page [Releases](../../releases).
+3. Installez le fichier :
+   - **AltStore Classic ou SideStore** : sur l'iPhone, ouvrez l'onglet **My Apps**, touchez **+**, puis choisissez l'IPA.
+   - **Sideloadly** : branchez l'iPhone à l'ordinateur, glissez l'IPA dans la fenêtre, puis lancez l'installation.
+4. Si iOS le demande, activez **Réglages > Confidentialité et sécurité > Mode développeur**, puis faites confiance à votre compte dans **Réglages > Général > VPN et gestion de l'appareil**.
+5. Ouvrez LEDCore et autorisez le Bluetooth.
+
+**Bon à savoir :**
+
+- Avec un compte Apple gratuit, l'app expire après 7 jours. Renouvelez-la depuis l'outil avant cette date.
+- Si l'outil propose de retirer les extensions, gardez-les : elles contiennent les widgets et la Live Activity.
+- Les widgets peuvent rester vides : certains outils renomment l'espace partagé entre l'app et ses widgets. Pour des widgets fiables, compilez l'app.
+- AltStore PAL, la version européenne, n'accepte que les apps validées par Apple. Utilisez AltStore Classic.
+- Téléchargez l'IPA uniquement depuis ce dépôt.
+
+### Compiler avec Xcode
 
 **Il vous faut :**
 
 - un Mac avec Xcode 27 ;
-- un iPhone sous iOS 26 ou plus récent ;
 - un compte développeur Apple, pour signer l'app.
 
 **Étapes :**
