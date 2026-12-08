@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		1EDC0E000000000000000062 /* LEDCoreWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1EDC0E000000000000000061 /* LEDCoreWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1EDC0E00000000000000009F /* LEDCore Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 1EDC0E000000000000000081 /* LEDCore Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		1EDC0E0000000000000000B0 /* LEDCoreWatchWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1EDC0E0000000000000000B1 /* LEDCoreWatchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -40,6 +41,13 @@
 			remoteGlobalIDString = 1EDC0E000000000000000090;
 			remoteInfo = "LEDCore Watch App";
 		};
+		1EDC0E0000000000000000B2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1EDC0E000000000000000007 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1EDC0E0000000000000000B3;
+			remoteInfo = LEDCoreWatchWidgets;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -65,6 +73,17 @@
 			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1EDC0E0000000000000000B4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				1EDC0E0000000000000000B0 /* LEDCoreWatchWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -78,6 +97,7 @@
 		1EDC0E00000000000000006A /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		1EDC0E000000000000000081 /* LEDCore Watch App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "LEDCore Watch App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		1EDC0E000000000000000086 /* LEDCoreWatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LEDCoreWatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1EDC0E0000000000000000B1 /* LEDCoreWatchWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LEDCoreWatchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -96,6 +116,23 @@
 			};
 			target = 1EDC0E000000000000000090 /* LEDCore Watch App */;
 		};
+		1EDC0E0000000000000000B5 /* Exceptions for "Shared" folder in "LEDCoreWatchWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				LiveActivity.swift,
+				LiveActivityViews.swift,
+			);
+			target = 1EDC0E0000000000000000B3 /* LEDCoreWatchWidgets */;
+		};
+		1EDC0E0000000000000000B6 /* Exceptions for "LEDCoreWidgets" folder in "LEDCoreWatchWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				LEDActivityWidget.swift,
+				LEDCoreWidgets.swift,
+				LightsWidgetView.swift,
+			);
+			target = 1EDC0E0000000000000000B3 /* LEDCoreWatchWidgets */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -113,12 +150,16 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				1EDC0E000000000000000087 /* Exceptions for "Shared" folder in "LEDCore Watch App" target */,
+				1EDC0E0000000000000000B5 /* Exceptions for "Shared" folder in "LEDCoreWatchWidgets" target */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
 		};
 		1EDC0E000000000000000069 /* LEDCoreWidgets */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1EDC0E0000000000000000B6 /* Exceptions for "LEDCoreWidgets" folder in "LEDCoreWatchWidgets" target */,
+			);
 			path = LEDCoreWidgets;
 			sourceTree = "<group>";
 		};
@@ -148,6 +189,11 @@
 		1EDC0E000000000000000085 /* LEDCoreWatchTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = LEDCoreWatchTests;
+			sourceTree = "<group>";
+		};
+		1EDC0E0000000000000000B7 /* LEDCoreWatchWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LEDCoreWatchWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -188,6 +234,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1EDC0E0000000000000000BB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -204,6 +257,7 @@
 				1EDC0E000000000000000068 /* Shared */,
 				1EDC0E000000000000000069 /* LEDCoreWidgets */,
 				1EDC0E000000000000000082 /* LEDCoreWatch */,
+				1EDC0E0000000000000000B7 /* LEDCoreWatchWidgets */,
 				1EDC0E000000000000000083 /* QuickJS */,
 				1EDC0E000000000000000084 /* CommonTests */,
 				1EDC0E000000000000000003 /* LEDCoreTests */,
@@ -219,6 +273,7 @@
 				1EDC0E000000000000000061 /* LEDCoreWidgets.appex */,
 				1EDC0E000000000000000006 /* LEDCoreTests.xctest */,
 				1EDC0E000000000000000081 /* LEDCore Watch App.app */,
+				1EDC0E0000000000000000B1 /* LEDCoreWatchWidgets.appex */,
 				1EDC0E000000000000000086 /* LEDCoreWatchTests.xctest */,
 			);
 			name = Products;
@@ -303,10 +358,12 @@
 				1EDC0E000000000000000092 /* Sources */,
 				1EDC0E000000000000000093 /* Frameworks */,
 				1EDC0E000000000000000094 /* Resources */,
+				1EDC0E0000000000000000B4 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				1EDC0E0000000000000000B8 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				1EDC0E000000000000000068 /* Shared */,
@@ -340,6 +397,28 @@
 			productName = LEDCoreWatchTests;
 			productReference = 1EDC0E000000000000000086 /* LEDCoreWatchTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		1EDC0E0000000000000000B3 /* LEDCoreWatchWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1EDC0E0000000000000000B9 /* Build configuration list for PBXNativeTarget "LEDCoreWatchWidgets" */;
+			buildPhases = (
+				1EDC0E0000000000000000BA /* Sources */,
+				1EDC0E0000000000000000BB /* Frameworks */,
+				1EDC0E0000000000000000BC /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				1EDC0E000000000000000068 /* Shared */,
+				1EDC0E000000000000000069 /* LEDCoreWidgets */,
+				1EDC0E0000000000000000B7 /* LEDCoreWatchWidgets */,
+			);
+			name = LEDCoreWatchWidgets;
+			productName = LEDCoreWatchWidgets;
+			productReference = 1EDC0E0000000000000000B1 /* LEDCoreWatchWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -376,6 +455,7 @@
 				1EDC0E000000000000000060 /* LEDCoreWidgets */,
 				1EDC0E000000000000000090 /* LEDCore Watch App */,
 				1EDC0E000000000000000091 /* LEDCoreWatchTests */,
+				1EDC0E0000000000000000B3 /* LEDCoreWatchWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -410,6 +490,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		1EDC0E000000000000000097 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1EDC0E0000000000000000BC /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -454,6 +541,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1EDC0E0000000000000000BA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -477,6 +571,11 @@
 			isa = PBXTargetDependency;
 			target = 1EDC0E000000000000000090 /* LEDCore Watch App */;
 			targetProxy = 1EDC0E0000000000000000A1 /* PBXContainerItemProxy */;
+		};
+		1EDC0E0000000000000000B8 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1EDC0E0000000000000000B3 /* LEDCoreWatchWidgets */;
+			targetProxy = 1EDC0E0000000000000000B2 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -573,6 +672,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -657,6 +757,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LEDCore.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -685,6 +786,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LEDCore.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -743,6 +845,58 @@
 			};
 			name = Release;
 		};
+		1EDC0E0000000000000000BD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = LEDCoreWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LEDCoreWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = LEDCore;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.ledcore.j89xfmxh.watchkitapp.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGETS";
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 27.0;
+			};
+			name = Debug;
+		};
+		1EDC0E0000000000000000BE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = LEDCoreWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LEDCoreWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = LEDCore;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.ledcore.j89xfmxh.watchkitapp.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGETS";
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 27.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -796,6 +950,15 @@
 			buildConfigurations = (
 				1EDC0E00000000000000009A /* Debug */,
 				1EDC0E00000000000000009B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1EDC0E0000000000000000B9 /* Build configuration list for PBXNativeTarget "LEDCoreWatchWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1EDC0E0000000000000000BD /* Debug */,
+				1EDC0E0000000000000000BE /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

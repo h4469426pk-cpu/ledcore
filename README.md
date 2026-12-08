@@ -63,6 +63,17 @@ Pour aller plus loin, consultez le [wiki](../../wiki).
   </tr>
 </table>
 
+### Sur Apple Watch
+
+Avec watchOS 27 :
+
+- Allumer, éteindre, choisir une couleur, une scène ou un effet. La luminosité se règle avec la couronne.
+- **iPhone à proximité** : il exécute les ordres de la montre avec ses propres connexions.
+- **Sans iPhone** : la montre commande les LED elle-même, après une association à faire une fois pour chaque LED, avec le bouton **Sans iPhone**.
+- Widget pour la pile intelligente, complication pour le cadran, et commandes Siri.
+
+Les appareils, groupes, scènes et pilotes viennent de l'iPhone. L'app Apple Watch est récente et a surtout été essayée en simulateur.
+
 ### Personnaliser
 
 - Interface Liquid Glass, avec quatre apparences, trois opacités de verre et quatre palettes.
@@ -130,6 +141,7 @@ L'IPA fourni n'est **pas signé** : iOS refuse de l'installer tel quel. Un outil
 - Avec un compte Apple gratuit, l'app expire après 7 jours. Renouvelez-la depuis l'outil avant cette date.
 - Si l'outil propose de retirer les extensions, gardez-les : elles contiennent les widgets et la Live Activity.
 - Les widgets peuvent rester vides : certains outils renomment l'espace partagé entre l'app et ses widgets. Pour des widgets fiables, compilez l'app.
+- L'app Apple Watch n'est pas garantie avec ces outils. Pour l'avoir, compilez l'app.
 - AltStore PAL, la version européenne, n'accepte que les apps validées par Apple. Utilisez AltStore Classic.
 - Téléchargez l'IPA uniquement depuis ce dépôt.
 
@@ -150,7 +162,7 @@ L'IPA fourni n'est **pas signé** : iOS refuse de l'installer tel quel. Un outil
    ```
 
 3. Remplacez les identifiants du projet par les vôtres :
-   - `app.ledcore.j89xfmxh`, dans les réglages des cibles ;
+   - `app.ledcore.j89xfmxh`, dans les réglages des cibles, y compris `WKCompanionAppBundleIdentifier` pour la montre ;
    - `group.com.ledcore.shared`, dans les deux fichiers `.entitlements` et dans `ios-app/Shared/SharedLights.swift`.
 4. Ouvrez `ios-app/LEDCore.xcodeproj`, choisissez votre iPhone, puis lancez le schéma `LEDCore`.
 
@@ -188,7 +200,8 @@ L'app ne contient **aucun protocole LED en dur**. Chaque famille d'appareils est
 | `ios-app/LEDCore` | App iPhone |
 | `ios-app/LEDCoreWatch` | App Apple Watch |
 | `ios-app/Common` | Moteur, Bluetooth et pilotes, communs aux deux apps |
-| `ios-app/LEDCoreWidgets` | Widgets et Live Activity |
+| `ios-app/LEDCoreWidgets` | Widgets et Live Activity de l'iPhone |
+| `ios-app/LEDCoreWatchWidgets` | Widgets de la montre |
 | `ios-app/Shared` | Code commun aux apps et aux widgets |
 | `ios-app/QuickJS` | Moteur JavaScript de la montre |
 | `ios-app/CommonTests`, `LEDCoreTests`, `LEDCoreWatchTests` | Tests communs, de l'iPhone et de la montre |
@@ -217,13 +230,15 @@ xcodebuild -project ios-app/LEDCore.xcodeproj -scheme "LEDCore Watch App" \
 - Les effets calculés par l'app et les scènes animées ont besoin que LEDCore soit à l'écran. Sinon, une couleur fixe les remplace.
 - Les horaires de la barre Magic Light ne peuvent pas être relus, et restent à confirmer sur l'appareil.
 - iOS arrête une Live Activity après 8 heures.
+- Sur le cadran de la montre, une complication ouvre l'app. Le bouton marche/arrêt fonctionne dans la pile intelligente.
+- Sans iPhone, la montre garde deux connexions Bluetooth au plus : un grand groupe réagit donc en plusieurs fois.
 
 ## Feuille de route
 
 - [x] App autonome, sans serveur
 - [x] Laboratoire et pilotes modifiables
 - [x] Widgets, Live Activity et raccourcis
-- [ ] App Apple Watch
+- [x] App Apple Watch
 - [x] [Wiki Complet](https://github.com/h4469426pk-cpu/ledcore/wiki)
 
 ## Crédits et licence

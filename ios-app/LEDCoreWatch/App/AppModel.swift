@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 /// Assemble les services de la montre. Même nom que sur iPhone : les actions Siri sont communes.
 @Observable
@@ -22,6 +23,8 @@ final class AppModel {
     private(set) var isConfigured: Bool
 
     @ObservationIgnored private let phone: any PhoneChannel
+    /// Stockage commun avec les widgets de la montre.
+    @ObservationIgnored private let shared: UserDefaults?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var applying: Task<Void, Never>?
     private static let dateKey = "watch.config"
@@ -41,7 +44,7 @@ final class AppModel {
         #else
         let transport = CoreBluetoothTransport()
         #endif
-        self.init(transport: transport, store: store, phone: SystemPhoneChannel())
+        self.init(transport: transport, store: store, phone: SystemPhoneChannel(), shared: SharedLights.defaults)
         #if targetEnvironment(simulator)
         // `-demo YES` au lancement : appareils fictifs déjà associés, sans iPhone.
         if UserDefaults.standard.bool(forKey: "demo"), devices.devices.isEmpty {
@@ -55,10 +58,11 @@ final class AppModel {
     }
 
     init(
-        transport: any BLETransport, store: DriverStore, phone: any PhoneChannel, defaults: UserDefaults = .standard,
+        transport: any BLETransport, store: DriverStore, phone: any PhoneChannel, defaults: UserDefaults = .standard, shared: UserDefaults? = nil,
         shortcutTimeout: Duration = .seconds(5), patience: Duration = .seconds(WatchRequest.lifetime)
     ) {
         self.phone = phone
+        self.shared = shared
         self.defaults = defaults
         isConfigured = defaults.object(forKey: Self.dateKey) != nil
         let mapped = MappedTransport(transport, defaults: defaults)
@@ -71,6 +75,8 @@ final class AppModel {
         let local = ShortcutRunner(devices: devices, lighting: lighting, log: log, timeout: shortcutTimeout)
         shortcuts = WatchRouter(phone: phone, transport: mapped, devices: devices, local: local, defaults: defaults, patience: patience)
         sender = LightSender(router: shortcuts, devices: devices)
+        shortcuts.onChange = { [weak self] in self?.publish() }
+        devices.onSave = { [weak self] in self?.publish() }
         phone.onConfig = { [weak self] in self?.receive($0) }
     }
 
@@ -103,6 +109,19 @@ final class AppModel {
 
     var liveColor: RGBColor? { devices.devices.lazy.map(shortcuts.state).filter(\.isOn).compactMap(\.displayed).first }
 
+    /// Ne réveille les widgets que si quelque chose a changé.
+    func publish() {
+        guard let shared else { return }
+        let next = SharedLights(lights: lights.map { light in
+            if light.isGroup { return .init(id: light.id, name: light.name, icon: light.icon, members: light.devices.map(\.id)) }
+            let state = shortcuts.state(light.devices[0])
+            return .init(id: light.id, name: light.name, icon: light.icon, isOn: state.isOn, color: state.isOn ? state.displayed : nil)
+        })
+        guard SharedLights.load(shared) != next else { return }
+        next.save(shared)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     // MARK: Configuration reçue de l'iPhone
 
     private func receive(_ data: Data) {
@@ -134,6 +153,9 @@ final class AppModel {
         for key in WatchConfig.themeKeys where defaults.string(forKey: key) != config.theme[key] { defaults.set(config.theme[key], forKey: key) }
         defaults.set(config.date, forKey: Self.dateKey)
         isConfigured = true
+        publish()
+        // Siri apprend les noms des scènes et des appareils.
+        LEDShortcuts.updateAppShortcutParameters()
     }
 
     private func apply(_ drivers: [DriverFile]) async {

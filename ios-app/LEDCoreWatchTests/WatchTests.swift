@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import Testing
 @testable import LEDCore
@@ -26,7 +27,7 @@ final class FakePhone: PhoneChannel {
 }
 
 struct WatchTests {
-    let transport = FakeTransport(), phone = FakePhone(), defaults = temporaryDefaults()
+    let transport = FakeTransport(), phone = FakePhone(), defaults = temporaryDefaults(), shared = temporaryDefaults()
     let model: AppModel
     let bar = UUID(), strip = UUID(), shelf = UUID()
     /// Identifiants des mêmes appareils, vus par la montre.
@@ -34,7 +35,7 @@ struct WatchTests {
     let off: JSONValue = ["type": "power", "on": false], on: JSONValue = ["type": "power", "on": true]
 
     init() throws {
-        model = AppModel(transport: transport, store: try driverStore(), phone: phone, defaults: defaults, shortcutTimeout: .seconds(5), patience: .seconds(5))
+        model = AppModel(transport: transport, store: try driverStore(), phone: phone, defaults: defaults, shared: shared, shortcutTimeout: .seconds(5), patience: .seconds(5))
     }
 
     var config: WatchConfig {
@@ -207,6 +208,42 @@ struct WatchTests {
     @Test func couleurEtLuminositéEnAttenteSontToutesDeuxGardées() {
         let red: JSONValue = ["type": "color", "r": 255, "g": 0, "b": 0], level: JSONValue = ["type": "brightness", "value": 5]
         #expect([red, level, ["type": "white", "kelvin": 2000]].reduce([], LightSender.replace) == [level, ["type": "white", "kelvin": 2000]])
+    }
+
+    // MARK: Siri et widgets
+
+    func run(_ intent: some AppIntent) async throws { _ = try await AppModel.$override.withValue(model) { try await intent.perform() } }
+
+    @Test func lesQuatreActionsPassentParLIPhone() async throws {
+        try await configure()
+        phone.isReachable = true
+        phone.answer = { request in WatchReply(states: Dictionary(uniqueKeysWithValues: request.orders.map { ($0.device, ["power": true]) }), isAnimating: request.animation != nil) }
+        let target = [LEDDeviceEntity(model.devices.device(bar)!)]
+        try await run(SetLEDPowerIntent(on: false, devices: target))
+        try await run(SetLEDColorIntent(color: LEDColorEntity(code: "FF0000")!, devices: target))
+        try await run(SetLEDBrightnessIntent(brightness: 40, devices: target))
+        let scene = try #require(LightScene.presets.first { $0.animation != nil })
+        try await run(ActivateLEDSceneIntent(scene: LEDSceneEntity(scene), devices: target))
+        #expect(phone.requests.compactMap { $0.orders[0].commands.last }.prefix(3) == [
+            off, ["type": "color", "r": 255, "g": 0, "b": 0], ["type": "brightness", "value": 40],
+        ])
+        #expect(phone.requests.last?.animation == scene)
+        #expect(transport.connections.isEmpty)
+    }
+
+    @Test func leWidgetDeLaMontreAgitSansIPhone() async throws {
+        try await configure()
+        pairAll()
+        let lights = { SharedLights.load(shared) }
+        #expect(lights().lights.map(\.name) == ["Tout contrôler", "Barre", "Ruban", "Étagère"])
+        #expect(!lights().isOn(lights().lights[0]))
+        try await run(SetLEDPowerIntent(on: true, devices: [LEDDeviceEntity(id: bar, name: "Barre")]))
+        #expect(transport.hex(localBar).last == "7e 04 04 f0 00 01 ff 00 ef" && !model.bridge.isOpen(bar))
+        #expect(lights().status(lights().lights[0]) == "1 sur 3 allumé")
+        // Échec : le widget revient à l'état réel.
+        transport.absent = [localBar]
+        await #expect(throws: (any Error).self) { try await run(SetLEDPowerIntent(on: false, devices: [LEDDeviceEntity(id: bar, name: "Barre")])) }
+        #expect(lights().light(bar)?.isOn == true)
     }
 
     @Test func lAssociationSurvitEtResteUnique() {

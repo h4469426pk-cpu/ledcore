@@ -11,6 +11,10 @@ struct WatchRootView: View {
                 .themedTitle("LEDCore")
                 .navigationDestination(for: UUID.self) { WatchDeviceDetailView(model: model, id: $0) }
         }
+        // Widget touché hors de son bouton, ou complication du cadran.
+        .onOpenURL { url in
+            if let id = SharedLights.id(url), model.lights.contains(where: { $0.id == id }) { path = [id] }
+        }
         .modifier(WatchTheme())
         .modifier(LiveColor { model.liveColor })
     }
