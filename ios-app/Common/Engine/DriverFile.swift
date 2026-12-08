@@ -97,10 +97,12 @@ nonisolated struct DriverFile: Codable, Equatable, Identifiable, Sendable {
 
     /// Écriture d'iOS : « FFF3 » ou l'UUID entier, en majuscules. `CBUUID` ferait planter l'app sur tout autre texte.
     static func uuid(_ text: String, _ field: String) throws -> String {
-        let uuid = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        var uuid = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if uuid.isEmpty { return "" }
-        if let short = uuid.wholeMatch(of: /0000([0-9A-F]{4})-0000-1000-8000-00805F9B34FB/) { return String(short.1) }
-        guard uuid.wholeMatch(of: /[0-9A-F]{4}|[0-9A-F]{8}/) != nil || (uuid.count == 36 && UUID(uuidString: uuid) != nil)
+        // Sans expression régulière : trop lent, chaque fiche est relue plusieurs fois au lancement.
+        if uuid.utf8.count == 36, uuid.hasPrefix("0000"), uuid.hasSuffix("-0000-1000-8000-00805F9B34FB") { uuid = String(uuid.dropFirst(4).prefix(4)) }
+        let short = [4, 8].contains(uuid.utf8.count) && uuid.utf8.allSatisfy { (48...57).contains($0) || (65...70).contains($0) }
+        guard short || (uuid.utf8.count == 36 && UUID(uuidString: uuid) != nil)
         else { throw Invalid(reason: "\(field) : « \(text) » n'est pas un UUID (FFF3, ou 36 caractères).") }
         return uuid
     }

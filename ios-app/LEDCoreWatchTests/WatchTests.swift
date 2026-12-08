@@ -81,7 +81,7 @@ struct WatchTests {
         try await configure(next)
         #expect(model.devices.devices.map(\.id) == [bar, strip])
         #expect(model.transport.pairs[shelf] == nil, "un appareil dissocié sur l'iPhone l'est aussi ici")
-        #expect(model.engine.drivers.map(\.id) == ["zengge-lednetwf", "magic-light-bar"])
+        #expect(model.engine.drivers.allSatisfy { model.engine.isBuiltin($0.id) })
         #expect(defaults.string(forKey: "theme.palette") == nil)
     }
 

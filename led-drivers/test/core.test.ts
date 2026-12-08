@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { check, describe, encode, install } from '../src/index.ts';
-import { driver as bar } from '../src/drivers/magic-light-bar.ts';
-import { driver as strip } from '../src/drivers/zengge-lednetwf.ts';
+import { builtins } from '../builtins.ts';
 import type { Driver } from '../src/types.ts';
 
 const minimal = (change: object) => install({ commands: ['power'], encode: (state: object) => ({ state, writes: [{ bytes: [1] }] }), ...change } as unknown as Driver);
 beforeEach(() => minimal({}));
 
 test('les pilotes intégrés passent le contrôle', () => {
-  for (const driver of [bar, strip]) {
+  for (const { driver } of builtins) {
     install(driver);
     assert.equal(check()[0]?.command, 'connect');
   }
@@ -17,7 +16,7 @@ test('les pilotes intégrés passent le contrôle', () => {
 
 test('un pilote minimal suffit, les champs absents sont complétés', () => {
   assert.deepEqual(check(), [{ command: 'power', frames: ['01', '01'] }]);
-  assert.deepEqual(describe(), { commands: ['power'], unverifiedCommands: [], effects: [], effectIdRange: [], schedules: null });
+  assert.deepEqual(describe(), { commands: ['power'], unverifiedCommands: [], effects: [], effectIdRange: [], schedules: null, matches: false });
   assert.deepEqual(encode(null, { type: 'power', on: true }).writes, [{ bytes: [1], delayAfterMs: 0, coalesce: null, verified: true }]);
 });
 

@@ -15,7 +15,8 @@ export const manifest: Manifest = {
   author: 'LEDCore',
   version: '1.0',
   icon: 'lightbulb.led.wide.fill',
-  keywords: ['MELK', 'ELK-BLEDOM', 'ELK-', 'MODELX'],
+  // « ELK- » seul : en secours, les modèles connus ont leur pilote (elk-bledom, elk-bulb).
+  keywords: ['MELK', 'ELK-', 'MODELX'],
   // Partagé par beaucoup d'appareils sans rapport : simple suggestion.
   serviceUUIDs: ['FFF0'],
   ble: { service: 'FFF0', write: 'FFF3', notify: 'FFF4', writeMode: 'withoutResponse', intervalMs: 40 },

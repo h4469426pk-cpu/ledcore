@@ -19,7 +19,125 @@
       "writeMode": "withResponse",
       "intervalMs": 40
     },
-    "code": "/**\n * Ruban Geek Monkeys SKU 9250707 (app ZENGGE, contrôleur LEDnetWF V5).\n * Écrit d'après le format des trames documenté et capturé par le projet bouvens-lednetwf.\n * ON/OFF, couleur, luminosité, blancs et fondu 7 couleurs confirmés sur deux rubans (produit 0x33) le 2026-12-07.\n *\n * 00 SEQ 80 00 | LEN (2 octets) | LEN+1 | 0B commande / 0A lecture | PAYLOAD | somme(PAYLOAD)\n * LEN = taille du payload + 1 (checksum)\n\n *\n * Horaires : table de 6 emplacements de 14 octets, relue puis réécrite en entier (investigation.md, « Alarm table »).\n */\nconst { byte, clamp, clockFields, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, parseHex, percent, scale, sum8, toHex, write } = kit;\n\nconst EFFECT_NAMES = [\n  'Fondu 7 couleurs', 'Rouge graduel', 'Vert graduel', 'Bleu graduel', 'Jaune graduel', 'Violet graduel',\n  'Cyan graduel', 'Blanc graduel', 'Fondu rouge/vert', 'Fondu rouge/bleu', 'Fondu vert/bleu', 'Strobe 7 couleurs',\n  'Strobe rouge', 'Strobe vert', 'Strobe bleu', 'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc',\n  'Saut 7 couleurs',\n];\nconst FIRST_EFFECT = 0x25;\nconst LAST_EFFECT = FIRST_EFFECT + EFFECT_NAMES.length - 1;\n\nfunction frame(seq, payload, read = false) {\n  const length = payload.length + 1;\n  return [\n    0x00, seq & 0xff, 0x80, 0x00, length >> 8, length & 0xff, (length + 1) & 0xff, read ? 0x0a : 0x0b,\n    ...payload, sum8(payload),\n  ];\n}\n\n// Échelle inversée. Au-delà de 0x23, le fondu 7 couleurs devient un stroboscope.\nconst FASTEST = 0x01;\nconst SLOWEST = 0x23;\nconst speedToByte = (speed) => Math.round(SLOWEST - ((speed - 1) / 99) * (SLOWEST - FASTEST));\nconst byteToSpeed = (value) => percent(1 + ((SLOWEST - value) / (SLOWEST - FASTEST)) * 99);\n\n/** Le protocole n'a pas de luminosité pour une couleur fixe : elle est appliquée au RGB. */\nfunction lookPayload({ look, rgb, brightness }) {\n  switch (look.kind) {\n    case 'color':\n    case 'white': {\n      const c = scale(look.kind === 'white' ? kelvinToRgb(look.kelvin) : rgb, brightness);\n      return [0x31, c.r, c.g, c.b, 0x00, 0x00, 0x0f];\n    }\n    case 'effect':\n      return [0x38, look.id, speedToByte(look.speed), brightness];\n    case 'candle':\n      return [0x39, 0xd1, rgb.r, rgb.g, rgb.b, 101 - look.speed, brightness, look.amplitude];\n  }\n}\n\n/** Ce que l'écho d'une couleur ou d'un effet permet de reconnaître. La bougie n'a pas d'écho connu. */\nfunction echoKey(payload) {\n  if (payload[0] === 0x31) return `rgb ${toHex(payload.slice(1, 4))}`;\n  return payload[0] === 0x38 ? `effect ${payload[1]}` : null;\n}\nconst MAX_PENDING_ECHOES = 8;\n\n/** RGB déjà atténué → couleur pleine et luminosité. */\nfunction normalize(r, g, b) {\n  const peak = Math.max(r, g, b, 1);\n  const full = (v) => byte((v * 255) / peak);\n  return { rgb: { r: full(r), g: full(g), b: full(b) }, brightness: percent((peak / 255) * 100) };\n}\n\n// Horloge et horaires\n\nconst READ_STATE = [0x81, 0x8a, 0x8b];\nconst READ_CLOCK = [0x11, 0x1a, 0x1b, 0x0f];\nconst READ_TABLE = [0x22, 0x2a, 0x2b, 0x0f];\nconst SLOTS = 6;\nconst SLOT_SIZE = 14;\nconst YES = 0xf0;\nconst NO = 0x0f;\nconst STATIC_COLOR = 0x61;\nconst EMPTY_SLOT = [NO, ...Array (SLOT_SIZE - 1).fill(0)];\n\nconst clockPayload = (now) => {\n  const t = clockFields(now);\n  return [0x10, 0x14, t.year, t.month, t.day, t.hour, t.minute, t.second, t.weekday, 0x00, 0x0f];\n};\nconst tablePayload = (slots) => [0x21, ...slots.flat(), 0x00, 0xf0];\nconst replace = (slots, slot, bytes) => slots.map((old, i) => (i === slot ? bytes : old));\nconst isEmpty = (slot) => slot[0] !== YES && slot.slice(1).every((b) => b === 0);\n\n/** Octets 8 à 13 : mode, 4 paramètres, puis allumer ou éteindre. */\nfunction actionBytes(action, previous) {\n  switch (action.kind) {\n    case 'on':\n      return [0, 0, 0, 0, 0, YES];\n    case 'off':\n      return [0, 0, 0, 0, 0, NO];\n    case 'color': {\n      const c = scale(action, percent(action.brightness));\n      return [STATIC_COLOR, c.r, c.g, c.b, 0, YES];\n    }\n    case 'effect':\n      return [clamp(action.id, FIRST_EFFECT, LAST_EFFECT), speedToByte(percent(action.speed)), 0, 0, 0, YES];\n    case 'other':\n      if (!previous) throw new Error('Action inconnue');\n      return previous.slice(8);\n  }\n}\n\nfunction slotBytes(input, now, previous) {\n  const [hour, minute, days] = [clamp(input.hour, 0, 23), clamp(input.minute, 0, 59), clamp(input.days, 0, 0x7f)];\n  let date = [0, 0, 0];\n  if (days === 0) {\n    const next = new Date(now);\n    next.setHours(hour, minute, 0, 0);\n    if (next.getTime() <= now) next.setDate(next.getDate() + 1);\n    const t = clockFields(next.getTime());\n    date = [t.year, t.month, t.day];\n  }\n  // Le masque des jours est stocké décalé d'un bit.\n  return [input.enabled ? YES : NO, ...date, hour, minute, 0, days << 1, ...actionBytes(input.action, previous)];\n}\n\nfunction readSlot(bytes, slot) {\n  const [flag, year, month, day, hour, minute,, mask, mode, a, b, c] = bytes\n                                                                                                   ;\n  const two = (n) => String(n).padStart(2, '0');\n  const action = () => {\n    if (bytes[13] === NO) return { kind: 'off' };\n    if (mode === 0) return { kind: 'on' };\n    if (mode === STATIC_COLOR) {\n      const { rgb, brightness } = normalize(a, b, c);\n      return { kind: 'color', ...rgb, brightness };\n    }\n    if (mode >= FIRST_EFFECT && mode <= LAST_EFFECT && a >= FASTEST && a <= SLOWEST) return { kind: 'effect', id: mode, speed: byteToSpeed(a) };\n    return { kind: 'other' };\n  };\n  return {\n    slot, enabled: flag === YES, hour, minute, days: mask >> 1,\n    date: year || month || day ? `20${two(year)}-${two(month)}-${two(day)}` : null, action: action(),\n  };\n}\n\nconst readSlots = (slots) => slots.flatMap((bytes, slot) => (isEmpty(bytes) ? [] : [readSlot(bytes, slot)]));\n\n/** Date précise, aucun jour de répétition, et passée depuis plus d'une minute : l'horaire de l'instant doit pouvoir se déclencher. */\nfunction isExpired(slot, now) {\n  const [, year, month, day, hour, minute, second, mask] = slot;\n  if (mask >> 1 !== 0 || month < 1 || month > 12 || day < 1 || day > 31) return false;\n  return new Date(2000 + year, month - 1, day, hour, minute, second).getTime() + 60_000 < now;\n}\n\nfunction encode(state, command) {\n  const send = (next, payload, { read = false, coalesce = null } = {}) => ({\n    state: { ...next, seq: (state.seq + 1) & 0xff },\n    writes: [write(frame(state.seq, payload, read), { coalesce })],\n  });\n  /** Plusieurs trames à la suite, `true` = lecture. */\n  const sequence = (next, payloads) => ({\n    state: { ...next, seq: (state.seq + payloads.length) & 0xff },\n    writes: payloads.map(([payload, read], i) => write(frame(state.seq + i, payload, read))),\n  });\n  /** Écrit la table puis la relit : c'est la réponse de l'appareil qui fait foi. */\n  const store = (slots, now) => sequence(\n    {\n      ...state, slots, schedules: readSlots(slots), expiredSchedules: [], schedulesConfirmed: false, pendingTables: (state.pendingTables ?? 0) + 1,\n      ...(now === undefined ? {} : { clock: { setAt: now, driftSeconds: null } }),\n    },\n    [\n      ...(now === undefined ? [] : [[clockPayload(now), false] ]), [tablePayload(slots), false], [READ_TABLE, true],\n      ...(now === undefined ? [] : [[READ_CLOCK, true] ]),\n    ],\n  );\n  const known = () => {\n    // Écrire sans avoir lu effacerait les horaires créés par une autre app.\n    if (!state.slots) throw new Error('Horaires de l’appareil pas encore lus : touchez « Relire »');\n    return state.slots;\n  };\n  // Couleur, effet et bougie rallument le ruban d'eux-mêmes.\n  const show = (change) => {\n    const next = { ...state, ...change, power: true };\n    const payload = lookPayload(next);\n    const key = echoKey(payload);\n    if (key) next.pendingEchoes = [...(state.pendingEchoes ?? []), key].slice(-MAX_PENDING_ECHOES);\n    return send(next, payload, { coalesce: 'look' });\n  };\n\n  switch (command.type) {\n    case 'connect': // Aucun handshake requis : lire l'état réel, mettre à l'heure, puis relire horloge et horaires.\n      return sequence(\n        {\n          ...state, power: null, lastPower: state.power ?? state.lastPower ?? null, pendingEchoes: [], clock: { setAt: command.now, driftSeconds: null },\n          schedulesConfirmed: false, pendingTables: 1, partial: '', expiredSchedules: [], purgeTried: [],\n        },\n        [[READ_STATE, true], [clockPayload(command.now), false], [READ_CLOCK, true], [READ_TABLE, true]],\n      );\n    case 'query':\n      return send(state, READ_STATE, { read: true });\n    case 'syncClock':\n      return sequence(\n        { ...state, clock: { setAt: command.now, driftSeconds: null } },\n        [[clockPayload(command.now), false], [READ_CLOCK, true]],\n      );\n    case 'readSchedules': // Repart de zéro : une réponse perdue ne doit pas bloquer les suivantes.\n      return sequence({ ...state, pendingTables: 1, partial: '' }, [[READ_TABLE, true]]);\n    case 'setSchedule': {\n      const slots = known();\n      const slot = command.schedule.slot ?? slots.findIndex(isEmpty);\n      if (!slots[slot]) throw new Error(`Mémoire pleine : ${SLOTS} horaires au maximum, supprimez-en un`);\n      return store(replace(slots, slot, slotBytes(command.schedule, command.now, slots[slot])), command.now);\n    }\n    case 'deleteSchedule':\n      return store(replace(known(), clamp(command.slot, 0, SLOTS - 1), EMPTY_SLOT));\n    case 'purgeSchedules': {\n      const expired = new Set((state.expiredSchedules ?? []).map((s) => s.slot));\n      if (!state.slots || expired.size === 0) return { state, writes: [] };\n      const result = store(state.slots.map((slot, i) => (expired.has(i) ? EMPTY_SLOT : slot)));\n      const tried = state.slots.filter((_, i) => expired.has(i)).map(toHex);\n      return { ...result, state: { ...result.state, purgeTried: [...(state.purgeTried ?? []), ...tried] } };\n    }\n    case 'resetSchedules':\n      return store(Array(SLOTS).fill(EMPTY_SLOT));\n    case 'power':\n      return send({ ...state, power: command.on }, [0x3b, command.on ? 0x23 : 0x24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);\n    case 'color':\n      return show({ rgb: { r: byte(command.r), g: byte(command.g), b: byte(command.b) }, look: { kind: 'color' } });\n    case 'brightness':\n      return show({ brightness: percent(command.value) });\n    case 'white':\n      return show({ look: { kind: 'white', kelvin: clamp(command.kelvin, KELVIN_MIN, KELVIN_MAX) } });\n    case 'effect': {\n      const previous = state.look.kind === 'effect' ? state.look.speed : 50;\n      const look = {\n        kind: 'effect',\n        id: clamp(command.id, FIRST_EFFECT, LAST_EFFECT),\n        speed: percent(command.speed ?? previous),\n      };\n      return show({ look, brightness: percent(command.brightness ?? state.brightness) });\n    }\n    case 'candle': {\n      const previous = state.look.kind === 'candle' ? state.look : { speed: 50, amplitude: 2 };\n      const look = {\n        kind: 'candle',\n        speed: percent(command.speed ?? previous.speed),\n        amplitude: clamp(command.amplitude ?? previous.amplitude, 1, 3),\n      };\n      return show({ look, brightness: percent(command.brightness ?? state.brightness) });\n    }\n    case 'raw':\n      return { state, writes: [write(parseHex(command.hex), { verified: false })] };\n  }\n}\n\nconst PAYLOAD = /\"payload\":\"((?:[0-9a-f]{2})+)\"/i;\n\n/**\n * Réponse FF02 : en-tête de 8 octets, puis `{\"code\":0,\"payload\":\"81…\"}` en texte.\n * La table d'horaires dépasse la taille d'une notification iOS : elle peut arriver en morceaux. Leur en-tête\n * n'est pas documenté (5 ou 8 octets) : on garde la coupe qui ne laisse que de l'hexadécimal.\n */\nfunction decode(state, bytes, now = Date.now()) {\n  const text = String.fromCharCode(...bytes);\n  const whole = PAYLOAD.exec(text)?.[1];\n  if (whole) return interpret(state, parseHex(whole), now);\n  const start = text.indexOf('{\"code\"');\n  if (start >= 0) return { ...state, partial: text.slice(start) };\n  if (!state.partial) return null;\n  const piece = [5, 8].map((header) => text.slice(header)).find((rest) => /^[0-9a-f]*(\"\\}?)?$/i.test(rest) && rest);\n  if (!piece) return null;\n  const joined = state.partial + piece;\n  const hex = PAYLOAD.exec(joined)?.[1];\n  if (!hex) return { ...state, partial: joined.length < 1024 ? joined : '' };\n  return interpret({ ...state, partial: '' }, parseHex(hex), now) ?? { ...state, partial: '' };\n}\n\nfunction interpret(state, p, now) {\n  if (p[0] === 0x0f && p[1] === 0x11 && p[2] === 0x14 && p.length >= 9) {\n    const device = new Date(2000 + p[3], p[4] - 1, p[5], p[6], p[7], p[8]).getTime();\n    return { ...state, clock: { setAt: state.clock?.setAt ?? null, driftSeconds: Math.round((device - now) / 1000) } };\n  }\n  if (p[0] === 0x0f && p[1] === 0x22) {\n    const slots = Array.from({ length: SLOTS }, (_, i) => p.slice(2 + i * SLOT_SIZE, 2 + (i + 1) * SLOT_SIZE));\n    if (slots.some((slot) => slot.length !== SLOT_SIZE || (slot[0] !== YES && slot[0] !== NO))) return null;\n    // Réponse à une lecture antérieure à notre dernière écriture : la suivante fera foi.\n    const pendingTables = Math.max(0, (state.pendingTables ?? 1) - 1);\n    if (pendingTables > 0) return { ...state, pendingTables };\n    const expiredSchedules = readSlots(slots).filter(\n      ({ slot }) => isExpired(slots[slot], now) && !state.purgeTried?.includes(toHex(slots[slot])),\n    );\n    return { ...state, pendingTables, slots, schedules: readSlots(slots), schedulesConfirmed: true, expiredSchedules };\n  }\n  if (p.length !== 14 || p[0] !== 0x81 || sum8(p.slice(0, 13)) !== p[13]) return null;\n\n  const next = { ...state, power: p[2] === 0x23 ? true : p[2] === 0x24 ? false : state.power };\n  const mode = p[3];\n  const value = p[5];\n\n  // Écho d'un de nos envois : il peut arriver après une commande plus récente, qu'il ne doit pas écraser.\n  // Les échos suivent l'ordre d'envoi; ceux qui précèdent ont été sautés.\n  const pending = state.pendingEchoes ?? [];\n  const echo = pending.indexOf(mode === 0x61 ? `rgb ${toHex(p.slice(6, 9))}` : `effect ${mode}`);\n  if (echo >= 0) return { ...next, pendingEchoes: pending.slice(echo + 1) };\n\n  if (mode >= FIRST_EFFECT && mode <= LAST_EFFECT) {\n    // Même effet : garder la vitesse choisie, l'aller-retour octet/pourcentage perd en précision.\n    if (state.look.kind === 'effect' && state.look.id === mode) return next;\n    const speed = value >= FASTEST && value <= SLOWEST ? byteToSpeed(value) : 50;\n    return { ...next, look: { kind: 'effect', id: mode, speed } };\n  }\n  if (mode === 0x61) {\n    const [r, g, b] = [p[6], p[7], p[8] ];\n    const sent = lookPayload(state);\n    // Le ruban renvoie le RGB déjà atténué : s'il correspond à notre envoi, ne pas l'atténuer deux fois.\n    const unchanged = sent[0] === 0x31 && sent[1] === r && sent[2] === g && sent[3] === b;\n    if (unchanged || r + g + b === 0) return next;\n    return { ...next, ...normalize(r, g, b), look: { kind: 'color' } };\n  }\n  return next;\n}\n\nconst driver = {\n  commands: [\n    'connect', 'syncClock', 'query', 'power', 'color', 'brightness', 'white', 'effect', 'candle',\n    'readSchedules', 'setSchedule', 'deleteSchedule', 'purgeSchedules', 'resetSchedules', 'raw',\n  ],\n  effects: EFFECT_NAMES.map((name, i) => ({ id: FIRST_EFFECT + i, name })),\n  effectIdRange: [FIRST_EFFECT, LAST_EFFECT],\n  schedules: { slots: 6, actions: ['on', 'off', 'color', 'effect'], readable: true, once: true },\n  match(ad) {\n    const name = ad.name ?? '';\n    const data = ad.manufacturerData ?? [];\n    const zenggeId = data[1] === 0x5a; // identifiants constructeur 0x5A00 à 0x5AFF, petit-boutistes\n    if (/^IOTBT/i.test(name)) return null; // même fabricant, autre protocole\n    if (!zenggeId && !/^LEDnetWF/i.test(name)) return null;\n    // Seul le format complet (2 + 27 octets) contient la MAC et l'identifiant produit.\n    const full = zenggeId && data.length >= 29;\n    return {\n      confidence: 'certain',\n      mac: full ? toHex(data.slice(4, 10)).replaceAll(' ', ':') : null,\n      productId: full ? (data[10] << 8) | data[11] : null,\n    };\n  },\n  encode,\n  decode,\n};\n"
+    "code": "/**\n * Ruban Geek Monkeys SKU 9250707 (app ZENGGE, contrôleur LEDnetWF V5).\n * Écrit d'après le format des trames documenté et capturé par le projet bouvens-lednetwf.\n * ON/OFF, couleur, luminosité, blancs et fondu 7 couleurs confirmés sur deux rubans (produit 0x33) le 2026-12-07.\n *\n * 00 SEQ 80 00 | LEN (2 octets) | LEN+1 | 0B commande / 0A lecture | PAYLOAD | somme(PAYLOAD)\n * LEN = taille du payload + 1 (checksum)\n\n *\n * Horaires : table de 6 emplacements de 14 octets, relue puis réécrite en entier (investigation.md, « Alarm table »).\n */\nconst { byte, clamp, clockFields, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, parseHex, percent, scale, sum8, toHex, write } = kit;\n\nconst EFFECT_NAMES = [\n  'Fondu 7 couleurs', 'Rouge graduel', 'Vert graduel', 'Bleu graduel', 'Jaune graduel', 'Violet graduel',\n  'Cyan graduel', 'Blanc graduel', 'Fondu rouge/vert', 'Fondu rouge/bleu', 'Fondu vert/bleu', 'Strobe 7 couleurs',\n  'Strobe rouge', 'Strobe vert', 'Strobe bleu', 'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc',\n  'Saut 7 couleurs',\n];\nconst FIRST_EFFECT = 0x25;\nconst LAST_EFFECT = FIRST_EFFECT + EFFECT_NAMES.length - 1;\n\nfunction frame(seq, payload, read = false) {\n  const length = payload.length + 1;\n  return [\n    0x00, seq & 0xff, 0x80, 0x00, length >> 8, length & 0xff, (length + 1) & 0xff, read ? 0x0a : 0x0b,\n    ...payload, sum8(payload),\n  ];\n}\n\n// Échelle inversée. Au-delà de 0x23, le fondu 7 couleurs devient un stroboscope.\nconst FASTEST = 0x01;\nconst SLOWEST = 0x23;\nconst speedToByte = (speed) => Math.round(SLOWEST - ((speed - 1) / 99) * (SLOWEST - FASTEST));\nconst byteToSpeed = (value) => percent(1 + ((SLOWEST - value) / (SLOWEST - FASTEST)) * 99);\n\n/** Le protocole n'a pas de luminosité pour une couleur fixe : elle est appliquée au RGB. */\nfunction lookPayload({ look, rgb, brightness }) {\n  switch (look.kind) {\n    case 'color':\n    case 'white': {\n      const c = scale(look.kind === 'white' ? kelvinToRgb(look.kelvin) : rgb, brightness);\n      return [0x31, c.r, c.g, c.b, 0x00, 0x00, 0x0f];\n    }\n    case 'effect':\n      return [0x38, look.id, speedToByte(look.speed), brightness];\n    case 'candle':\n      return [0x39, 0xd1, rgb.r, rgb.g, rgb.b, 101 - look.speed, brightness, look.amplitude];\n  }\n}\n\n/** Ce que l'écho d'une couleur ou d'un effet permet de reconnaître. La bougie n'a pas d'écho connu. */\nfunction echoKey(payload) {\n  if (payload[0] === 0x31) return `rgb ${toHex(payload.slice(1, 4))}`;\n  return payload[0] === 0x38 ? `effect ${payload[1]}` : null;\n}\nconst MAX_PENDING_ECHOES = 8;\n\n/** RGB déjà atténué → couleur pleine et luminosité. */\nfunction normalize(r, g, b) {\n  const peak = Math.max(r, g, b, 1);\n  const full = (v) => byte((v * 255) / peak);\n  return { rgb: { r: full(r), g: full(g), b: full(b) }, brightness: percent((peak / 255) * 100) };\n}\n\n// Horloge et horaires\n\nconst READ_STATE = [0x81, 0x8a, 0x8b];\nconst READ_CLOCK = [0x11, 0x1a, 0x1b, 0x0f];\nconst READ_TABLE = [0x22, 0x2a, 0x2b, 0x0f];\nconst SLOTS = 6;\nconst SLOT_SIZE = 14;\nconst YES = 0xf0;\nconst NO = 0x0f;\nconst STATIC_COLOR = 0x61;\nconst EMPTY_SLOT = [NO, ...Array (SLOT_SIZE - 1).fill(0)];\n\nconst clockPayload = (now) => {\n  const t = clockFields(now);\n  return [0x10, 0x14, t.year, t.month, t.day, t.hour, t.minute, t.second, t.weekday, 0x00, 0x0f];\n};\nconst tablePayload = (slots) => [0x21, ...slots.flat(), 0x00, 0xf0];\nconst replace = (slots, slot, bytes) => slots.map((old, i) => (i === slot ? bytes : old));\nconst isEmpty = (slot) => slot[0] !== YES && slot.slice(1).every((b) => b === 0);\n\n/** Octets 8 à 13 : mode, 4 paramètres, puis allumer ou éteindre. */\nfunction actionBytes(action, previous) {\n  switch (action.kind) {\n    case 'on':\n      return [0, 0, 0, 0, 0, YES];\n    case 'off':\n      return [0, 0, 0, 0, 0, NO];\n    case 'color': {\n      const c = scale(action, percent(action.brightness));\n      return [STATIC_COLOR, c.r, c.g, c.b, 0, YES];\n    }\n    case 'effect':\n      return [clamp(action.id, FIRST_EFFECT, LAST_EFFECT), speedToByte(percent(action.speed)), 0, 0, 0, YES];\n    case 'other':\n      if (!previous) throw new Error('Action inconnue');\n      return previous.slice(8);\n  }\n}\n\nfunction slotBytes(input, now, previous) {\n  const [hour, minute, days] = [clamp(input.hour, 0, 23), clamp(input.minute, 0, 59), clamp(input.days, 0, 0x7f)];\n  let date = [0, 0, 0];\n  if (days === 0) {\n    const next = new Date(now);\n    next.setHours(hour, minute, 0, 0);\n    if (next.getTime() <= now) next.setDate(next.getDate() + 1);\n    const t = clockFields(next.getTime());\n    date = [t.year, t.month, t.day];\n  }\n  // Le masque des jours est stocké décalé d'un bit.\n  return [input.enabled ? YES : NO, ...date, hour, minute, 0, days << 1, ...actionBytes(input.action, previous)];\n}\n\nfunction readSlot(bytes, slot) {\n  const [flag, year, month, day, hour, minute,, mask, mode, a, b, c] = bytes\n                                                                                                   ;\n  const two = (n) => String(n).padStart(2, '0');\n  const action = () => {\n    if (bytes[13] === NO) return { kind: 'off' };\n    if (mode === 0) return { kind: 'on' };\n    if (mode === STATIC_COLOR) {\n      const { rgb, brightness } = normalize(a, b, c);\n      return { kind: 'color', ...rgb, brightness };\n    }\n    if (mode >= FIRST_EFFECT && mode <= LAST_EFFECT && a >= FASTEST && a <= SLOWEST) return { kind: 'effect', id: mode, speed: byteToSpeed(a) };\n    return { kind: 'other' };\n  };\n  return {\n    slot, enabled: flag === YES, hour, minute, days: mask >> 1,\n    date: year || month || day ? `20${two(year)}-${two(month)}-${two(day)}` : null, action: action(),\n  };\n}\n\nconst readSlots = (slots) => slots.flatMap((bytes, slot) => (isEmpty(bytes) ? [] : [readSlot(bytes, slot)]));\n\n/** Date précise, aucun jour de répétition, et passée depuis plus d'une minute : l'horaire de l'instant doit pouvoir se déclencher. */\nfunction isExpired(slot, now) {\n  const [, year, month, day, hour, minute, second, mask] = slot;\n  if (mask >> 1 !== 0 || month < 1 || month > 12 || day < 1 || day > 31) return false;\n  return new Date(2000 + year, month - 1, day, hour, minute, second).getTime() + 60_000 < now;\n}\n\nfunction encode(state, command) {\n  const send = (next, payload, { read = false, coalesce = null } = {}) => ({\n    state: { ...next, seq: (state.seq + 1) & 0xff },\n    writes: [write(frame(state.seq, payload, read), { coalesce })],\n  });\n  /** Plusieurs trames à la suite, `true` = lecture. */\n  const sequence = (next, payloads) => ({\n    state: { ...next, seq: (state.seq + payloads.length) & 0xff },\n    writes: payloads.map(([payload, read], i) => write(frame(state.seq + i, payload, read))),\n  });\n  /** Écrit la table puis la relit : c'est la réponse de l'appareil qui fait foi. */\n  const store = (slots, now) => sequence(\n    {\n      ...state, slots, schedules: readSlots(slots), expiredSchedules: [], schedulesConfirmed: false, pendingTables: (state.pendingTables ?? 0) + 1,\n      ...(now === undefined ? {} : { clock: { setAt: now, driftSeconds: null } }),\n    },\n    [\n      ...(now === undefined ? [] : [[clockPayload(now), false] ]), [tablePayload(slots), false], [READ_TABLE, true],\n      ...(now === undefined ? [] : [[READ_CLOCK, true] ]),\n    ],\n  );\n  const known = () => {\n    // Écrire sans avoir lu effacerait les horaires créés par une autre app.\n    if (!state.slots) throw new Error('Horaires de l’appareil pas encore lus : touchez « Relire »');\n    return state.slots;\n  };\n  // Couleur, effet et bougie rallument le ruban d'eux-mêmes.\n  const show = (change) => {\n    const next = { ...state, ...change, power: true };\n    const payload = lookPayload(next);\n    const key = echoKey(payload);\n    if (key) next.pendingEchoes = [...(state.pendingEchoes ?? []), key].slice(-MAX_PENDING_ECHOES);\n    return send(next, payload, { coalesce: 'look' });\n  };\n\n  switch (command.type) {\n    case 'connect': // Aucun handshake requis : lire l'état réel, mettre à l'heure, puis relire horloge et horaires.\n      return sequence(\n        {\n          ...state, power: null, lastPower: state.power ?? state.lastPower ?? null, pendingEchoes: [], clock: { setAt: command.now, driftSeconds: null },\n          schedulesConfirmed: false, pendingTables: 1, partial: '', expiredSchedules: [], purgeTried: [],\n        },\n        [[READ_STATE, true], [clockPayload(command.now), false], [READ_CLOCK, true], [READ_TABLE, true]],\n      );\n    case 'query':\n      return send(state, READ_STATE, { read: true });\n    case 'syncClock':\n      return sequence(\n        { ...state, clock: { setAt: command.now, driftSeconds: null } },\n        [[clockPayload(command.now), false], [READ_CLOCK, true]],\n      );\n    case 'readSchedules': // Repart de zéro : une réponse perdue ne doit pas bloquer les suivantes.\n      return sequence({ ...state, pendingTables: 1, partial: '' }, [[READ_TABLE, true]]);\n    case 'setSchedule': {\n      const slots = known();\n      const slot = command.schedule.slot ?? slots.findIndex(isEmpty);\n      if (!slots[slot]) throw new Error(`Mémoire pleine : ${SLOTS} horaires au maximum, supprimez-en un`);\n      return store(replace(slots, slot, slotBytes(command.schedule, command.now, slots[slot])), command.now);\n    }\n    case 'deleteSchedule':\n      return store(replace(known(), clamp(command.slot, 0, SLOTS - 1), EMPTY_SLOT));\n    case 'purgeSchedules': {\n      const expired = new Set((state.expiredSchedules ?? []).map((s) => s.slot));\n      if (!state.slots || expired.size === 0) return { state, writes: [] };\n      const result = store(state.slots.map((slot, i) => (expired.has(i) ? EMPTY_SLOT : slot)));\n      const tried = state.slots.filter((_, i) => expired.has(i)).map(toHex);\n      return { ...result, state: { ...result.state, purgeTried: [...(state.purgeTried ?? []), ...tried] } };\n    }\n    case 'resetSchedules':\n      return store(Array(SLOTS).fill(EMPTY_SLOT));\n    case 'power':\n      return send({ ...state, power: command.on }, [0x3b, command.on ? 0x23 : 0x24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);\n    case 'color':\n      return show({ rgb: { r: byte(command.r), g: byte(command.g), b: byte(command.b) }, look: { kind: 'color' } });\n    case 'brightness':\n      return show({ brightness: percent(command.value) });\n    case 'white':\n      return show({ look: { kind: 'white', kelvin: clamp(command.kelvin, KELVIN_MIN, KELVIN_MAX) } });\n    case 'effect': {\n      const previous = state.look.kind === 'effect' ? state.look.speed : 50;\n      const look = {\n        kind: 'effect',\n        id: clamp(command.id, FIRST_EFFECT, LAST_EFFECT),\n        speed: percent(command.speed ?? previous),\n      };\n      return show({ look, brightness: percent(command.brightness ?? state.brightness) });\n    }\n    case 'candle': {\n      const previous = state.look.kind === 'candle' ? state.look : { speed: 50, amplitude: 2 };\n      const look = {\n        kind: 'candle',\n        speed: percent(command.speed ?? previous.speed),\n        amplitude: clamp(command.amplitude ?? previous.amplitude, 1, 3),\n      };\n      return show({ look, brightness: percent(command.brightness ?? state.brightness) });\n    }\n    case 'raw':\n      return { state, writes: [write(parseHex(command.hex), { verified: false })] };\n  }\n}\n\nconst PAYLOAD = /\"payload\":\"((?:[0-9a-f]{2})+)\"/i;\n\n/**\n * Réponse FF02 : en-tête de 8 octets, puis `{\"code\":0,\"payload\":\"81…\"}` en texte.\n * La table d'horaires dépasse la taille d'une notification iOS : elle peut arriver en morceaux. Leur en-tête\n * n'est pas documenté (5 ou 8 octets) : on garde la coupe qui ne laisse que de l'hexadécimal.\n */\nfunction decode(state, bytes, now = Date.now()) {\n  const text = String.fromCharCode(...bytes);\n  const whole = PAYLOAD.exec(text)?.[1];\n  if (whole) return interpret(state, parseHex(whole), now);\n  const start = text.indexOf('{\"code\"');\n  if (start >= 0) return { ...state, partial: text.slice(start) };\n  if (!state.partial) return null;\n  const piece = [5, 8].map((header) => text.slice(header)).find((rest) => /^[0-9a-f]*(\"\\}?)?$/i.test(rest) && rest);\n  if (!piece) return null;\n  const joined = state.partial + piece;\n  const hex = PAYLOAD.exec(joined)?.[1];\n  if (!hex) return { ...state, partial: joined.length < 1024 ? joined : '' };\n  return interpret({ ...state, partial: '' }, parseHex(hex), now) ?? { ...state, partial: '' };\n}\n\nfunction interpret(state, p, now) {\n  if (p[0] === 0x0f && p[1] === 0x11 && p[2] === 0x14 && p.length >= 9) {\n    const device = new Date(2000 + p[3], p[4] - 1, p[5], p[6], p[7], p[8]).getTime();\n    return { ...state, clock: { setAt: state.clock?.setAt ?? null, driftSeconds: Math.round((device - now) / 1000) } };\n  }\n  if (p[0] === 0x0f && p[1] === 0x22) {\n    const slots = Array.from({ length: SLOTS }, (_, i) => p.slice(2 + i * SLOT_SIZE, 2 + (i + 1) * SLOT_SIZE));\n    if (slots.some((slot) => slot.length !== SLOT_SIZE || (slot[0] !== YES && slot[0] !== NO))) return null;\n    // Réponse à une lecture antérieure à notre dernière écriture : la suivante fera foi.\n    const pendingTables = Math.max(0, (state.pendingTables ?? 1) - 1);\n    if (pendingTables > 0) return { ...state, pendingTables };\n    const expiredSchedules = readSlots(slots).filter(\n      ({ slot }) => isExpired(slots[slot], now) && !state.purgeTried?.includes(toHex(slots[slot])),\n    );\n    return { ...state, pendingTables, slots, schedules: readSlots(slots), schedulesConfirmed: true, expiredSchedules };\n  }\n  if (p.length !== 14 || p[0] !== 0x81 || sum8(p.slice(0, 13)) !== p[13]) return null;\n\n  const next = { ...state, power: p[2] === 0x23 ? true : p[2] === 0x24 ? false : state.power };\n  const mode = p[3];\n  const value = p[5];\n\n  // Écho d'un de nos envois : il peut arriver après une commande plus récente, qu'il ne doit pas écraser.\n  // Les échos suivent l'ordre d'envoi; ceux qui précèdent ont été sautés.\n  const pending = state.pendingEchoes ?? [];\n  const echo = pending.indexOf(mode === 0x61 ? `rgb ${toHex(p.slice(6, 9))}` : `effect ${mode}`);\n  if (echo >= 0) return { ...next, pendingEchoes: pending.slice(echo + 1) };\n\n  if (mode >= FIRST_EFFECT && mode <= LAST_EFFECT) {\n    // Même effet : garder la vitesse choisie, l'aller-retour octet/pourcentage perd en précision.\n    if (state.look.kind === 'effect' && state.look.id === mode) return next;\n    const speed = value >= FASTEST && value <= SLOWEST ? byteToSpeed(value) : 50;\n    return { ...next, look: { kind: 'effect', id: mode, speed } };\n  }\n  if (mode === 0x61) {\n    const [r, g, b] = [p[6], p[7], p[8] ];\n    const sent = lookPayload(state);\n    // Le ruban renvoie le RGB déjà atténué : s'il correspond à notre envoi, ne pas l'atténuer deux fois.\n    const unchanged = sent[0] === 0x31 && sent[1] === r && sent[2] === g && sent[3] === b;\n    if (unchanged || r + g + b === 0) return next;\n    return { ...next, ...normalize(r, g, b), look: { kind: 'color' } };\n  }\n  return next;\n}\n\nconst driver = {\n  commands: [\n    'connect', 'syncClock', 'query', 'power', 'color', 'brightness', 'white', 'effect', 'candle',\n    'readSchedules', 'setSchedule', 'deleteSchedule', 'purgeSchedules', 'resetSchedules', 'raw',\n  ],\n  effects: EFFECT_NAMES.map((name, i) => ({ id: FIRST_EFFECT + i, name })),\n  effectIdRange: [FIRST_EFFECT, LAST_EFFECT],\n  schedules: { slots: 6, actions: ['on', 'off', 'color', 'effect'], readable: true, once: true },\n  match(ad) {\n    const name = ad.name ?? '';\n    const data = ad.manufacturerData ?? [];\n    const zenggeId = data[1] === 0x5a; // identifiants constructeur 0x5A00 à 0x5AFF, petit-boutistes\n    if (/^IOTBT/i.test(name)) return null; // même fabricant, autre protocole\n    if (!zenggeId && !/^LEDnetWF/i.test(name)) return null;\n    // Seul le format complet (2 + 27 octets) contient la MAC et l'identifiant produit.\n    const full = zenggeId && data.length >= 29;\n    return {\n      confidence: 'certain',\n      mac: full ? toHex(data.slice(4, 10)).replaceAll(' ', ':') : null,\n      productId: full ? (data[10] << 8) | data[11] : null,\n    };\n  },\n  encode,\n  decode,\n};\n",
+    "features": {
+      "commands": [
+        "connect",
+        "syncClock",
+        "query",
+        "power",
+        "color",
+        "brightness",
+        "white",
+        "effect",
+        "candle",
+        "readSchedules",
+        "setSchedule",
+        "deleteSchedule",
+        "purgeSchedules",
+        "resetSchedules",
+        "raw"
+      ],
+      "unverifiedCommands": [],
+      "effects": [
+        {
+          "id": 37,
+          "name": "Fondu 7 couleurs"
+        },
+        {
+          "id": 38,
+          "name": "Rouge graduel"
+        },
+        {
+          "id": 39,
+          "name": "Vert graduel"
+        },
+        {
+          "id": 40,
+          "name": "Bleu graduel"
+        },
+        {
+          "id": 41,
+          "name": "Jaune graduel"
+        },
+        {
+          "id": 42,
+          "name": "Violet graduel"
+        },
+        {
+          "id": 43,
+          "name": "Cyan graduel"
+        },
+        {
+          "id": 44,
+          "name": "Blanc graduel"
+        },
+        {
+          "id": 45,
+          "name": "Fondu rouge/vert"
+        },
+        {
+          "id": 46,
+          "name": "Fondu rouge/bleu"
+        },
+        {
+          "id": 47,
+          "name": "Fondu vert/bleu"
+        },
+        {
+          "id": 48,
+          "name": "Strobe 7 couleurs"
+        },
+        {
+          "id": 49,
+          "name": "Strobe rouge"
+        },
+        {
+          "id": 50,
+          "name": "Strobe vert"
+        },
+        {
+          "id": 51,
+          "name": "Strobe bleu"
+        },
+        {
+          "id": 52,
+          "name": "Strobe jaune"
+        },
+        {
+          "id": 53,
+          "name": "Strobe cyan"
+        },
+        {
+          "id": 54,
+          "name": "Strobe violet"
+        },
+        {
+          "id": 55,
+          "name": "Strobe blanc"
+        },
+        {
+          "id": 56,
+          "name": "Saut 7 couleurs"
+        }
+      ],
+      "effectIdRange": [
+        37,
+        56
+      ],
+      "schedules": {
+        "slots": 6,
+        "actions": [
+          "on",
+          "off",
+          "color",
+          "effect"
+        ],
+        "readable": true,
+        "once": true
+      },
+      "matches": true
+    }
   },
   {
     "format": 1,
@@ -31,7 +149,6 @@
     "icon": "lightbulb.led.wide.fill",
     "keywords": [
       "MELK",
-      "ELK-BLEDOM",
       "ELK-",
       "MODELX"
     ],
@@ -45,6 +162,1792 @@
       "writeMode": "withoutResponse",
       "intervalMs": 40
     },
-    "code": "/**\n * Barre Geek Monkeys SKU 9279696 (app Magic Light). Trames fixes `7e … ef` de 9 octets, sans checksum.\n * Init, ON et effet viennent du script d'essai d'origine, les autres trames des modèles MELK\n * d'elkbledom (MIT). Confirmées sur la barre (MELK-OC21) le 2026-12-07 : ON, OFF, couleur, luminosité, blancs, effet, vitesse.\n * La commande de blanc des autres MELK (`7e 06 05 02 …`) n'y donne pas de blanc : il est mélangé en RGB.\n * Horaires (`7e 00 82 …`) : elkbledom (MIT), un allumage et une extinction, sans relecture possible. Pas encore confirmés ici.\n */\nconst { byte, clamp, clockFields, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, parseHex, percent, write } = kit;\n\n/** `16 05 1e 02` dans le cmdInit d'origine = 22:05:30, mardi : c'est une mise à l'heure. */\nfunction clock(now) {\n  const { hour, minute, second, weekday } = clockFields(now);\n  return [0x7e, 0x07, 0x83, hour, minute, second, weekday, 0xff, 0xef];\n}\n\nconst power = (on) =>\n  on\n    ? write([0x7e, 0x04, 0x04, 0xf0, 0x00, 0x01, 0xff, 0x00, 0xef])\n    : write([0x7e, 0x04, 0x04, 0x00, 0x00, 0x00, 0xff, 0x00, 0xef]);\n\nconst brightness = (value) =>\n  write([0x7e, 0x04, 0x01, value, 0x01, 0xff, 0xff, 0x00, 0xef], { coalesce: 'brightness' });\n\nconst color = ({ r, g, b }) => write([0x7e, 0x00, 0x05, 0x03, r, g, b, 0x00, 0xef], { coalesce: 'color' });\n\n/**\n * Teintes réglées à l'œil sur la barre : le blanc chaud théorique (2000 K) convient, le froid (7000 K) paraît\n * trop neutre. La correction vers le bleu augmente progressivement entre les deux.\n */\nconst WARM = 2000;\nconst COLD_TARGET = { r: 195, g: 225, b: 255 };\nfunction white(kelvin) {\n  const base = kelvinToRgb(kelvin);\n  const cold = kelvinToRgb(KELVIN_MAX);\n  const t = Math.max(0, (kelvin - WARM) / (KELVIN_MAX - WARM));\n  const shift = (key) => byte(base[key] + t * (COLD_TARGET[key] - cold[key]));\n  return { r: shift('r'), g: shift('g'), b: shift('b') };\n}\n\n/** Rien n'indique que la barre se rallume seule sur une couleur : on envoie ON si on la sait éteinte. */\nconst wake = (state) => (state.power === false ? [power(true)] : []);\n\n/** Deux emplacements fixes : 0 allume, 1 éteint. Bit 7 des jours = activé, bit 0 = lundi. */\nconst ACTIONS = ['on', 'off'];\nconst timer = (slot, hour = 0, minute = 0, days = 0) =>\n  write([0x7e, 0x00, 0x82, hour, minute, 0x00, slot, days, 0xef], { verified: false });\n\nfunction setSchedule(state, input, now) {\n  const slot = ACTIONS.findIndex((kind) => kind === input.action.kind);\n  if (slot < 0) throw new Error('La barre ne sait programmer que l’allumage et l’extinction');\n  const known = state.schedules ?? [];\n  if (input.slot !== slot && known.some((s) => s.slot === slot)) {\n    throw new Error(`La barre n’a qu’un horaire ${slot === 0 ? 'd’allumage' : 'd’extinction'} : modifiez celui qui existe`);\n  }\n  const days = clamp(input.days, 0, 0x7f);\n  if (days === 0) throw new Error('Choisissez au moins un jour');\n  const next = {\n    slot, enabled: input.enabled, hour: clamp(input.hour, 0, 23), minute: clamp(input.minute, 0, 59), days, date: null,\n    action: { kind: ACTIONS[slot] },\n  };\n  const moved = input.slot != null && input.slot !== slot;\n  return {\n    state: {\n      ...state,\n      clock: { setAt: now, driftSeconds: null },\n      schedules: [...known.filter((s) => s.slot !== slot && s.slot !== input.slot), next].sort((a, b) => a.slot - b.slot),\n      schedulesConfirmed: false,\n    },\n    writes: [\n      write(clock(now)), ...(moved ? [timer(input.slot)] : []),\n      timer(slot, next.hour, next.minute, days | (next.enabled ? 0x80 : 0)),\n    ],\n  };\n}\n\nfunction encode(state, command) {\n  switch (command.type) {\n    case 'connect':\n      return {\n        state: {\n          ...state, power: null, lastPower: state.power ?? state.lastPower ?? null,\n          clock: { setAt: command.now, driftSeconds: null },\n        },\n        writes: [write(clock(command.now), { delayAfterMs: 500 })],\n      };\n    case 'syncClock':\n      return { state: { ...state, clock: { setAt: command.now, driftSeconds: null } }, writes: [write(clock(command.now))] };\n    case 'setSchedule':\n      return setSchedule(state, command.schedule, command.now);\n    case 'deleteSchedule': {\n      const slot = clamp(command.slot, 0, 1);\n      return {\n        state: { ...state, schedules: (state.schedules ?? []).filter((s) => s.slot !== slot), schedulesConfirmed: false },\n        writes: [timer(slot)],\n      };\n    }\n    case 'resetSchedules':\n      return { state: { ...state, schedules: [], schedulesConfirmed: false }, writes: [timer(0), timer(1)] };\n    case 'power':\n      return { state: { ...state, power: command.on }, writes: [power(command.on)] };\n    case 'color': {\n      const rgb = { r: byte(command.r), g: byte(command.g), b: byte(command.b) };\n      return {\n        state: { ...state, power: true, rgb, look: { kind: 'color' } },\n        writes: [...wake(state), color(rgb)],\n      };\n    }\n    case 'brightness': {\n      const value = percent(command.value);\n      return { state: { ...state, power: true, brightness: value }, writes: [...wake(state), brightness(value)] };\n    }\n    case 'white': {\n      const kelvin = clamp(command.kelvin, KELVIN_MIN, KELVIN_MAX);\n      return {\n        state: { ...state, power: true, look: { kind: 'white', kelvin } },\n        writes: [...wake(state), color(white(kelvin))],\n      };\n    }\n    case 'effect': {\n      const id = byte(command.id);\n      const previous = state.look.kind === 'effect' ? state.look.speed : 50;\n      const speed = percent(command.speed ?? previous);\n      const writes = [...wake(state), write([0x7e, 0x05, 0x03, id, 0x06, 0xff, 0xff, 0x00, 0xef])];\n      if (command.speed !== undefined) {\n        writes.push(write([0x7e, 0x04, 0x02, speed, 0xff, 0xff, 0xff, 0x00, 0xef], { coalesce: 'speed' }));\n      }\n      const level = command.brightness === undefined ? state.brightness : percent(command.brightness);\n      if (command.brightness !== undefined) writes.push(brightness(level));\n      return { state: { ...state, power: true, brightness: level, look: { kind: 'effect', id, speed } }, writes };\n    }\n    case 'raw':\n      return { state, writes: [write(parseHex(command.hex), { verified: false })] };\n    default:\n      throw new Error(`Commande « ${command.type} » non prise en charge`);\n  }\n}\n\nconst driver = {\n  commands: ['connect', 'syncClock', 'power', 'color', 'brightness', 'white', 'effect', 'setSchedule', 'deleteSchedule', 'resetSchedules', 'raw'],\n  unverifiedCommands: ['setSchedule', 'deleteSchedule', 'resetSchedules'],\n  // Les noms d'effets diffèrent d'un modèle MELK à l'autre : à établir avec le Laboratoire.\n  effects: [{ id: 1, name: 'Effet 1' }],\n  effectIdRange: [0, 255],\n  schedules: { slots: 2, actions: ['on', 'off'], readable: false, once: false },\n  encode,\n  // Format des réponses FFF4 inconnu : elles restent visibles telles quelles dans le sniffer.\n};\n"
+    "code": "/**\n * Barre Geek Monkeys SKU 9279696 (app Magic Light). Trames fixes `7e … ef` de 9 octets, sans checksum.\n * Init, ON et effet viennent du script d'essai d'origine, les autres trames des modèles MELK\n * d'elkbledom (MIT). Confirmées sur la barre (MELK-OC21) le 2026-12-07 : ON, OFF, couleur, luminosité, blancs, effet, vitesse.\n * La commande de blanc des autres MELK (`7e 06 05 02 …`) n'y donne pas de blanc : il est mélangé en RGB.\n * Horaires (`7e 00 82 …`) : elkbledom (MIT), un allumage et une extinction, sans relecture possible. Pas encore confirmés ici.\n */\nconst { byte, clamp, clockFields, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, parseHex, percent, write } = kit;\n\n/** `16 05 1e 02` dans le cmdInit d'origine = 22:05:30, mardi : c'est une mise à l'heure. */\nfunction clock(now) {\n  const { hour, minute, second, weekday } = clockFields(now);\n  return [0x7e, 0x07, 0x83, hour, minute, second, weekday, 0xff, 0xef];\n}\n\nconst power = (on) =>\n  on\n    ? write([0x7e, 0x04, 0x04, 0xf0, 0x00, 0x01, 0xff, 0x00, 0xef])\n    : write([0x7e, 0x04, 0x04, 0x00, 0x00, 0x00, 0xff, 0x00, 0xef]);\n\nconst brightness = (value) =>\n  write([0x7e, 0x04, 0x01, value, 0x01, 0xff, 0xff, 0x00, 0xef], { coalesce: 'brightness' });\n\nconst color = ({ r, g, b }) => write([0x7e, 0x00, 0x05, 0x03, r, g, b, 0x00, 0xef], { coalesce: 'color' });\n\n/**\n * Teintes réglées à l'œil sur la barre : le blanc chaud théorique (2000 K) convient, le froid (7000 K) paraît\n * trop neutre. La correction vers le bleu augmente progressivement entre les deux.\n */\nconst WARM = 2000;\nconst COLD_TARGET = { r: 195, g: 225, b: 255 };\nfunction white(kelvin) {\n  const base = kelvinToRgb(kelvin);\n  const cold = kelvinToRgb(KELVIN_MAX);\n  const t = Math.max(0, (kelvin - WARM) / (KELVIN_MAX - WARM));\n  const shift = (key) => byte(base[key] + t * (COLD_TARGET[key] - cold[key]));\n  return { r: shift('r'), g: shift('g'), b: shift('b') };\n}\n\n/** Rien n'indique que la barre se rallume seule sur une couleur : on envoie ON si on la sait éteinte. */\nconst wake = (state) => (state.power === false ? [power(true)] : []);\n\n/** Deux emplacements fixes : 0 allume, 1 éteint. Bit 7 des jours = activé, bit 0 = lundi. */\nconst ACTIONS = ['on', 'off'];\nconst timer = (slot, hour = 0, minute = 0, days = 0) =>\n  write([0x7e, 0x00, 0x82, hour, minute, 0x00, slot, days, 0xef], { verified: false });\n\nfunction setSchedule(state, input, now) {\n  const slot = ACTIONS.findIndex((kind) => kind === input.action.kind);\n  if (slot < 0) throw new Error('La barre ne sait programmer que l’allumage et l’extinction');\n  const known = state.schedules ?? [];\n  if (input.slot !== slot && known.some((s) => s.slot === slot)) {\n    throw new Error(`La barre n’a qu’un horaire ${slot === 0 ? 'd’allumage' : 'd’extinction'} : modifiez celui qui existe`);\n  }\n  const days = clamp(input.days, 0, 0x7f);\n  if (days === 0) throw new Error('Choisissez au moins un jour');\n  const next = {\n    slot, enabled: input.enabled, hour: clamp(input.hour, 0, 23), minute: clamp(input.minute, 0, 59), days, date: null,\n    action: { kind: ACTIONS[slot] },\n  };\n  const moved = input.slot != null && input.slot !== slot;\n  return {\n    state: {\n      ...state,\n      clock: { setAt: now, driftSeconds: null },\n      schedules: [...known.filter((s) => s.slot !== slot && s.slot !== input.slot), next].sort((a, b) => a.slot - b.slot),\n      schedulesConfirmed: false,\n    },\n    writes: [\n      write(clock(now)), ...(moved ? [timer(input.slot)] : []),\n      timer(slot, next.hour, next.minute, days | (next.enabled ? 0x80 : 0)),\n    ],\n  };\n}\n\nfunction encode(state, command) {\n  switch (command.type) {\n    case 'connect':\n      return {\n        state: {\n          ...state, power: null, lastPower: state.power ?? state.lastPower ?? null,\n          clock: { setAt: command.now, driftSeconds: null },\n        },\n        writes: [write(clock(command.now), { delayAfterMs: 500 })],\n      };\n    case 'syncClock':\n      return { state: { ...state, clock: { setAt: command.now, driftSeconds: null } }, writes: [write(clock(command.now))] };\n    case 'setSchedule':\n      return setSchedule(state, command.schedule, command.now);\n    case 'deleteSchedule': {\n      const slot = clamp(command.slot, 0, 1);\n      return {\n        state: { ...state, schedules: (state.schedules ?? []).filter((s) => s.slot !== slot), schedulesConfirmed: false },\n        writes: [timer(slot)],\n      };\n    }\n    case 'resetSchedules':\n      return { state: { ...state, schedules: [], schedulesConfirmed: false }, writes: [timer(0), timer(1)] };\n    case 'power':\n      return { state: { ...state, power: command.on }, writes: [power(command.on)] };\n    case 'color': {\n      const rgb = { r: byte(command.r), g: byte(command.g), b: byte(command.b) };\n      return {\n        state: { ...state, power: true, rgb, look: { kind: 'color' } },\n        writes: [...wake(state), color(rgb)],\n      };\n    }\n    case 'brightness': {\n      const value = percent(command.value);\n      return { state: { ...state, power: true, brightness: value }, writes: [...wake(state), brightness(value)] };\n    }\n    case 'white': {\n      const kelvin = clamp(command.kelvin, KELVIN_MIN, KELVIN_MAX);\n      return {\n        state: { ...state, power: true, look: { kind: 'white', kelvin } },\n        writes: [...wake(state), color(white(kelvin))],\n      };\n    }\n    case 'effect': {\n      const id = byte(command.id);\n      const previous = state.look.kind === 'effect' ? state.look.speed : 50;\n      const speed = percent(command.speed ?? previous);\n      const writes = [...wake(state), write([0x7e, 0x05, 0x03, id, 0x06, 0xff, 0xff, 0x00, 0xef])];\n      if (command.speed !== undefined) {\n        writes.push(write([0x7e, 0x04, 0x02, speed, 0xff, 0xff, 0xff, 0x00, 0xef], { coalesce: 'speed' }));\n      }\n      const level = command.brightness === undefined ? state.brightness : percent(command.brightness);\n      if (command.brightness !== undefined) writes.push(brightness(level));\n      return { state: { ...state, power: true, brightness: level, look: { kind: 'effect', id, speed } }, writes };\n    }\n    case 'raw':\n      return { state, writes: [write(parseHex(command.hex), { verified: false })] };\n    default:\n      throw new Error(`Commande « ${command.type} » non prise en charge`);\n  }\n}\n\nconst driver = {\n  commands: ['connect', 'syncClock', 'power', 'color', 'brightness', 'white', 'effect', 'setSchedule', 'deleteSchedule', 'resetSchedules', 'raw'],\n  unverifiedCommands: ['setSchedule', 'deleteSchedule', 'resetSchedules'],\n  // Les noms d'effets diffèrent d'un modèle MELK à l'autre : à établir avec le Laboratoire.\n  effects: [{ id: 1, name: 'Effet 1' }],\n  effectIdRange: [0, 255],\n  schedules: { slots: 2, actions: ['on', 'off'], readable: false, once: false },\n  encode,\n  // Format des réponses FFF4 inconnu : elles restent visibles telles quelles dans le sniffer.\n};\n",
+    "features": {
+      "commands": [
+        "connect",
+        "syncClock",
+        "power",
+        "color",
+        "brightness",
+        "white",
+        "effect",
+        "setSchedule",
+        "deleteSchedule",
+        "resetSchedules",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "setSchedule",
+        "deleteSchedule",
+        "resetSchedules"
+      ],
+      "effects": [
+        {
+          "id": 1,
+          "name": "Effet 1"
+        }
+      ],
+      "effectIdRange": [
+        0,
+        255
+      ],
+      "schedules": {
+        "slots": 2,
+        "actions": [
+          "on",
+          "off"
+        ],
+        "readable": false,
+        "once": false
+      },
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "elk-bledom",
+    "name": "ELK-BLEDOM (Rubans LED)",
+    "brand": "ELK / Lotus Lantern / duoCo",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "ELK-BLE",
+      "ELK-BTC"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "FFF0",
+      "write": "FFF3",
+      "notify": "FFF4",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Rubans ELK-BLEDOM et proches (apps duoCo Strip, Lotus Lantern). Trames fixes `7e … ef`, sans checksum.\n * Écrit d'après les modèles du projet dave-code-ruiz/elkbledom (MIT). Pas encore essayé ici sur un vrai appareil.\n * Même famille que la barre Magic Light, mais les effets sont numérotés autrement.\n */\nconst { effectList, simple } = kit;\n\nconst EFFECTS = effectList(135, [\n  'Saut 3 couleurs', 'Saut 7 couleurs', 'Fondu 3 couleurs', 'Fondu 7 couleurs', 'Rouge graduel', 'Vert graduel',\n  'Bleu graduel', 'Jaune graduel', 'Cyan graduel', 'Violet graduel', 'Blanc graduel', 'Fondu rouge/vert',\n  'Fondu rouge/bleu', 'Fondu vert/bleu', 'Strobe 7 couleurs', 'Strobe rouge', 'Strobe vert', 'Strobe bleu',\n  'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc',\n]);\n\nconst driver = simple({\n  power: (on) => (on ? [0x7e, 0x04, 0x04, 0xf0, 0x00, 0x01, 0xff, 0x00, 0xef] : [0x7e, 0x04, 0x04, 0x00, 0x00, 0x00, 0xff, 0x00, 0xef]),\n  color: ({ r, g, b }) => [0x7e, 0x07, 0x05, 0x03, r, g, b, 0x0a, 0xef],\n  brightness: (level) => [0x7e, 0x04, 0x01, level, 0x01, 0xff, 0x02, 0x01, 0xef],\n  effect: (id, speed) => [[0x7e, 0x07, 0x03, id, 0x03, 0xff, 0xff, 0x00, 0xef], [0x7e, 0x07, 0x02, speed, 0x00, 0x00, 0x00, 0x00, 0xef]],\n  effects: EFFECTS,\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 135,
+          "name": "Saut 3 couleurs"
+        },
+        {
+          "id": 136,
+          "name": "Saut 7 couleurs"
+        },
+        {
+          "id": 137,
+          "name": "Fondu 3 couleurs"
+        },
+        {
+          "id": 138,
+          "name": "Fondu 7 couleurs"
+        },
+        {
+          "id": 139,
+          "name": "Rouge graduel"
+        },
+        {
+          "id": 140,
+          "name": "Vert graduel"
+        },
+        {
+          "id": 141,
+          "name": "Bleu graduel"
+        },
+        {
+          "id": 142,
+          "name": "Jaune graduel"
+        },
+        {
+          "id": 143,
+          "name": "Cyan graduel"
+        },
+        {
+          "id": 144,
+          "name": "Violet graduel"
+        },
+        {
+          "id": 145,
+          "name": "Blanc graduel"
+        },
+        {
+          "id": 146,
+          "name": "Fondu rouge/vert"
+        },
+        {
+          "id": 147,
+          "name": "Fondu rouge/bleu"
+        },
+        {
+          "id": 148,
+          "name": "Fondu vert/bleu"
+        },
+        {
+          "id": 149,
+          "name": "Strobe 7 couleurs"
+        },
+        {
+          "id": 150,
+          "name": "Strobe rouge"
+        },
+        {
+          "id": 151,
+          "name": "Strobe vert"
+        },
+        {
+          "id": 152,
+          "name": "Strobe bleu"
+        },
+        {
+          "id": 153,
+          "name": "Strobe jaune"
+        },
+        {
+          "id": 154,
+          "name": "Strobe cyan"
+        },
+        {
+          "id": 155,
+          "name": "Strobe violet"
+        },
+        {
+          "id": 156,
+          "name": "Strobe blanc"
+        }
+      ],
+      "effectIdRange": [
+        135,
+        156
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "elk-bulb",
+    "name": "ELK-BULB (Ampoules et lampes)",
+    "brand": "ELK / Lotus Lantern",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "lightbulb.fill",
+    "keywords": [
+      "ELK-BULB",
+      "ELK-LAMPL"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "FFF0",
+      "write": "FFF3",
+      "notify": "FFF4",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Ampoules et lampes ELK-BULB et ELK-LAMPL. Trames fixes `7e … ef`, sans checksum.\n * Écrit d'après les modèles du projet dave-code-ruiz/elkbledom (MIT). Pas encore essayé ici sur un vrai appareil.\n */\nconst { effectList, simple } = kit;\n\nconst EFFECTS = effectList(135, [\n  'Saut 3 couleurs', 'Saut 7 couleurs', 'Fondu 3 couleurs', 'Fondu 7 couleurs', 'Rouge graduel', 'Vert graduel',\n  'Bleu graduel', 'Jaune graduel', 'Cyan graduel', 'Violet graduel', 'Blanc graduel', 'Fondu rouge/vert',\n  'Fondu rouge/bleu', 'Fondu vert/bleu', 'Strobe 7 couleurs', 'Strobe rouge', 'Strobe vert', 'Strobe bleu',\n  'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc',\n]);\n\nconst driver = simple({\n  power: (on) => (on ? [0x7e, 0x00, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0xef] : [0x7e, 0x00, 0x04, 0x00, 0x00, 0x00, 0xff, 0x00, 0xef]),\n  color: ({ r, g, b }) => [0x7e, 0x00, 0x05, 0x03, r, g, b, 0x00, 0xef],\n  brightness: (level) => [0x7e, 0x04, 0x01, level, 0xff, 0x00, 0xff, 0x00, 0xef],\n  effect: (id, speed) => [[0x7e, 0x00, 0x03, id, 0x03, 0x00, 0x00, 0x00, 0xef], [0x7e, 0x00, 0x02, speed, 0x00, 0x00, 0x00, 0x00, 0xef]],\n  effects: EFFECTS,\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 135,
+          "name": "Saut 3 couleurs"
+        },
+        {
+          "id": 136,
+          "name": "Saut 7 couleurs"
+        },
+        {
+          "id": 137,
+          "name": "Fondu 3 couleurs"
+        },
+        {
+          "id": 138,
+          "name": "Fondu 7 couleurs"
+        },
+        {
+          "id": 139,
+          "name": "Rouge graduel"
+        },
+        {
+          "id": 140,
+          "name": "Vert graduel"
+        },
+        {
+          "id": 141,
+          "name": "Bleu graduel"
+        },
+        {
+          "id": 142,
+          "name": "Jaune graduel"
+        },
+        {
+          "id": 143,
+          "name": "Cyan graduel"
+        },
+        {
+          "id": 144,
+          "name": "Violet graduel"
+        },
+        {
+          "id": 145,
+          "name": "Blanc graduel"
+        },
+        {
+          "id": 146,
+          "name": "Fondu rouge/vert"
+        },
+        {
+          "id": 147,
+          "name": "Fondu rouge/bleu"
+        },
+        {
+          "id": 148,
+          "name": "Fondu vert/bleu"
+        },
+        {
+          "id": 149,
+          "name": "Strobe 7 couleurs"
+        },
+        {
+          "id": 150,
+          "name": "Strobe rouge"
+        },
+        {
+          "id": 151,
+          "name": "Strobe vert"
+        },
+        {
+          "id": 152,
+          "name": "Strobe bleu"
+        },
+        {
+          "id": 153,
+          "name": "Strobe jaune"
+        },
+        {
+          "id": 154,
+          "name": "Strobe cyan"
+        },
+        {
+          "id": 155,
+          "name": "Strobe violet"
+        },
+        {
+          "id": 156,
+          "name": "Strobe blanc"
+        }
+      ],
+      "effectIdRange": [
+        135,
+        156
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "led-lamp",
+    "name": "LED LAMP / LEDBLE (Rubans LED)",
+    "brand": "LED LAMP",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "LEDBLE"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "FFE0",
+      "write": "FFE1",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Contrôleurs LEDBLE de l'app LED LAMP. Trames fixes `7e … ef`, sans checksum.\n * Écrit d'après les modèles du projet dave-code-ruiz/elkbledom (MIT). Pas encore essayé ici sur un vrai appareil.\n * Des ampoules d'un autre protocole s'annoncent aussi « LEDBLE » : voir le pilote Magic Blue.\n */\nconst { effectList, simple } = kit;\n\nconst EFFECTS = effectList(135, [\n  'Saut 3 couleurs', 'Saut 7 couleurs', 'Fondu 3 couleurs', 'Fondu 7 couleurs', 'Rouge graduel', 'Vert graduel',\n  'Bleu graduel', 'Jaune graduel', 'Cyan graduel', 'Violet graduel', 'Blanc graduel', 'Fondu rouge/vert',\n  'Fondu rouge/bleu', 'Fondu vert/bleu', 'Strobe 7 couleurs', 'Strobe rouge', 'Strobe vert', 'Strobe bleu',\n  'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc',\n]);\n\nconst driver = simple({\n  power: (on) => (on ? [0x7e, 0xff, 0x04, 0x01, 0xff, 0xff, 0xff, 0xff, 0xef] : [0x7e, 0xff, 0x04, 0x00, 0xff, 0xff, 0xff, 0xff, 0xef]),\n  color: ({ r, g, b }) => [0x7e, 0xff, 0x05, 0x03, r, g, b, 0xff, 0xef],\n  brightness: (level) => [0x7e, 0xff, 0x01, level, 0x00, 0xff, 0xff, 0xff, 0xef],\n  effect: (id, speed) => [[0x7e, 0xff, 0x03, id, 0x03, 0xff, 0xff, 0xff, 0xef], [0x7e, 0xff, 0x02, speed, 0x00, 0xff, 0xff, 0xff, 0xef]],\n  effects: EFFECTS,\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 135,
+          "name": "Saut 3 couleurs"
+        },
+        {
+          "id": 136,
+          "name": "Saut 7 couleurs"
+        },
+        {
+          "id": 137,
+          "name": "Fondu 3 couleurs"
+        },
+        {
+          "id": 138,
+          "name": "Fondu 7 couleurs"
+        },
+        {
+          "id": 139,
+          "name": "Rouge graduel"
+        },
+        {
+          "id": 140,
+          "name": "Vert graduel"
+        },
+        {
+          "id": 141,
+          "name": "Bleu graduel"
+        },
+        {
+          "id": 142,
+          "name": "Jaune graduel"
+        },
+        {
+          "id": 143,
+          "name": "Cyan graduel"
+        },
+        {
+          "id": 144,
+          "name": "Violet graduel"
+        },
+        {
+          "id": 145,
+          "name": "Blanc graduel"
+        },
+        {
+          "id": 146,
+          "name": "Fondu rouge/vert"
+        },
+        {
+          "id": 147,
+          "name": "Fondu rouge/bleu"
+        },
+        {
+          "id": 148,
+          "name": "Fondu vert/bleu"
+        },
+        {
+          "id": 149,
+          "name": "Strobe 7 couleurs"
+        },
+        {
+          "id": 150,
+          "name": "Strobe rouge"
+        },
+        {
+          "id": 151,
+          "name": "Strobe vert"
+        },
+        {
+          "id": 152,
+          "name": "Strobe bleu"
+        },
+        {
+          "id": 153,
+          "name": "Strobe jaune"
+        },
+        {
+          "id": 154,
+          "name": "Strobe cyan"
+        },
+        {
+          "id": 155,
+          "name": "Strobe violet"
+        },
+        {
+          "id": 156,
+          "name": "Strobe blanc"
+        }
+      ],
+      "effectIdRange": [
+        135,
+        156
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "jackyled",
+    "name": "JACKYLED (Ruban LED USB)",
+    "brand": "JACKYLED",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "LED-",
+      "JACKYLED"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "FFE0",
+      "write": "FFE1",
+      "notify": "",
+      "writeMode": "withResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Contrôleur USB de ruban RGB JACKYLED (app LEDBLE). Trames fixes `7e … ef` de 9 octets, sans checksum.\n * Écrit d'après les notes du projet kquinsland01/JACKYLED-BLE-RGB-LED-Strip-controller. Pas encore essayé ici sur un vrai appareil.\n *\n * Couleur : ordre R, B, V, celui des deux programmes connus (l'app d'essai de ce projet et elkbledom). Ses notes disent R, V, B.\n * L'ordre des fils (`7e 04 08 ORDRE ff ff ff 00 ef`, 1 = RVB) n'est jamais envoyé : il remplacerait le réglage du contrôleur.\n */\nconst { effectList, simple } = kit;\n\nconst EFFECTS = effectList(135, [\n  'Saut 3 couleurs', 'Saut 7 couleurs', 'Fondu 3 couleurs', 'Fondu 7 couleurs', 'Rouge graduel', 'Vert graduel',\n  'Bleu graduel', 'Jaune graduel', 'Cyan graduel', 'Violet graduel', 'Blanc graduel', 'Fondu rouge/vert',\n  'Fondu rouge/bleu', 'Fondu vert/bleu', 'Strobe 7 couleurs', 'Strobe rouge', 'Strobe vert', 'Strobe bleu',\n  'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc',\n]);\n\nconst driver = simple({\n  power: (on) => (on ? [0x7e, 0x04, 0x04, 0x01, 0xff, 0xff, 0xff, 0x00, 0xef] : [0x7e, 0x04, 0x04, 0x00, 0xff, 0xff, 0xff, 0x00, 0xef]),\n  color: ({ r, g, b }) => [0x7e, 0x07, 0x05, 0x03, r, b, g, 0x00, 0xef],\n  brightness: (level) => [0x7e, 0x04, 0x01, level, 0xff, 0xff, 0xff, 0x00, 0xef],\n  effect: (id, speed) => [[0x7e, 0x05, 0x03, id, 0x03, 0xff, 0xff, 0x00, 0xef], [0x7e, 0x04, 0x02, speed, 0xff, 0xff, 0xff, 0x00, 0xef]],\n  effects: EFFECTS,\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 135,
+          "name": "Saut 3 couleurs"
+        },
+        {
+          "id": 136,
+          "name": "Saut 7 couleurs"
+        },
+        {
+          "id": 137,
+          "name": "Fondu 3 couleurs"
+        },
+        {
+          "id": 138,
+          "name": "Fondu 7 couleurs"
+        },
+        {
+          "id": 139,
+          "name": "Rouge graduel"
+        },
+        {
+          "id": 140,
+          "name": "Vert graduel"
+        },
+        {
+          "id": 141,
+          "name": "Bleu graduel"
+        },
+        {
+          "id": 142,
+          "name": "Jaune graduel"
+        },
+        {
+          "id": 143,
+          "name": "Cyan graduel"
+        },
+        {
+          "id": 144,
+          "name": "Violet graduel"
+        },
+        {
+          "id": 145,
+          "name": "Blanc graduel"
+        },
+        {
+          "id": 146,
+          "name": "Fondu rouge/vert"
+        },
+        {
+          "id": 147,
+          "name": "Fondu rouge/bleu"
+        },
+        {
+          "id": 148,
+          "name": "Fondu vert/bleu"
+        },
+        {
+          "id": 149,
+          "name": "Strobe 7 couleurs"
+        },
+        {
+          "id": 150,
+          "name": "Strobe rouge"
+        },
+        {
+          "id": 151,
+          "name": "Strobe vert"
+        },
+        {
+          "id": 152,
+          "name": "Strobe bleu"
+        },
+        {
+          "id": 153,
+          "name": "Strobe jaune"
+        },
+        {
+          "id": 154,
+          "name": "Strobe cyan"
+        },
+        {
+          "id": 155,
+          "name": "Strobe violet"
+        },
+        {
+          "id": 156,
+          "name": "Strobe blanc"
+        }
+      ],
+      "effectIdRange": [
+        135,
+        156
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "triones",
+    "name": "Triones / HappyLighting",
+    "brand": "Triones",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "lightbulb.fill",
+    "keywords": [
+      "Triones",
+      "Dream~",
+      "QHM-"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "FFD5",
+      "write": "FFD9",
+      "notify": "FFD4",
+      "writeMode": "auto",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Ampoules et rubans Triones (apps Triones, HappyLighting).\n * Écrit d'après le protocole documenté par madhead/saberlight et sysofwan/ha-triones (MIT). Pas encore essayé ici sur un vrai appareil.\n */\nconst { clamp, effectList, scale, simple } = kit;\n\nconst EFFECTS = effectList(0x25, [\n  'Fondu 7 couleurs', 'Rouge graduel', 'Vert graduel', 'Bleu graduel', 'Jaune graduel', 'Cyan graduel', 'Violet graduel',\n  'Blanc graduel', 'Fondu rouge/vert', 'Fondu rouge/bleu', 'Fondu vert/bleu', 'Strobe 7 couleurs', 'Strobe rouge',\n  'Strobe vert', 'Strobe bleu', 'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc', 'Saut 7 couleurs',\n]);\n\nconst driver = simple({\n  power: (on) => [0xcc, on ? 0x23 : 0x24, 0x33],\n  // Pas de trame de luminosité : elle est appliquée à la couleur.\n  color: (rgb, level) => {\n    const { r, g, b } = scale(rgb, level);\n    return [0x56, r, g, b, 0x00, 0xf0, 0xaa];\n  },\n  // Échelle inversée : 0x01 est le plus rapide, 0x1f déjà très lent.\n  effect: (id, speed) => [[0xbb, id, clamp(0x1f - ((speed - 1) / 99) * 0x1e, 0x01, 0x1f), 0x44]],\n  effects: EFFECTS,\n  query: [0xef, 0x01, 0x77],\n  // `66 ?? 23|24 … 99` : seul l'allumage est repris, la couleur reçue est déjà atténuée.\n  decode: (state, bytes) =>\n    bytes.length === 12 && bytes[0] === 0x66 && bytes[11] === 0x99 && (bytes[2] === 0x23 || bytes[2] === 0x24)\n      ? { ...state, power: bytes[2] === 0x23 }\n      : null,\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "query",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 37,
+          "name": "Fondu 7 couleurs"
+        },
+        {
+          "id": 38,
+          "name": "Rouge graduel"
+        },
+        {
+          "id": 39,
+          "name": "Vert graduel"
+        },
+        {
+          "id": 40,
+          "name": "Bleu graduel"
+        },
+        {
+          "id": 41,
+          "name": "Jaune graduel"
+        },
+        {
+          "id": 42,
+          "name": "Cyan graduel"
+        },
+        {
+          "id": 43,
+          "name": "Violet graduel"
+        },
+        {
+          "id": 44,
+          "name": "Blanc graduel"
+        },
+        {
+          "id": 45,
+          "name": "Fondu rouge/vert"
+        },
+        {
+          "id": 46,
+          "name": "Fondu rouge/bleu"
+        },
+        {
+          "id": 47,
+          "name": "Fondu vert/bleu"
+        },
+        {
+          "id": 48,
+          "name": "Strobe 7 couleurs"
+        },
+        {
+          "id": 49,
+          "name": "Strobe rouge"
+        },
+        {
+          "id": 50,
+          "name": "Strobe vert"
+        },
+        {
+          "id": 51,
+          "name": "Strobe bleu"
+        },
+        {
+          "id": 52,
+          "name": "Strobe jaune"
+        },
+        {
+          "id": 53,
+          "name": "Strobe cyan"
+        },
+        {
+          "id": 54,
+          "name": "Strobe violet"
+        },
+        {
+          "id": 55,
+          "name": "Strobe blanc"
+        },
+        {
+          "id": 56,
+          "name": "Saut 7 couleurs"
+        }
+      ],
+      "effectIdRange": [
+        37,
+        56
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "magic-blue",
+    "name": "Magic Blue / LEDBlue (Ampoules)",
+    "brand": "Magic Blue",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "lightbulb.fill",
+    "keywords": [
+      "LEDBlue",
+      "LEDBLE"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "FFE5",
+      "write": "FFE9",
+      "notify": "FFE4",
+      "writeMode": "auto",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Ampoules Magic Blue, LEDBlue et LEDBLE. Même protocole que Triones, sur un autre canal.\n * Écrit d'après les projets Betree/magicblue (MIT) et led-ble (Apache 2.0). Pas encore essayé ici sur un vrai appareil.\n */\nconst { clamp, effectList, scale, simple } = kit;\n\nconst EFFECTS = effectList(0x25, [\n  'Fondu 7 couleurs', 'Rouge graduel', 'Vert graduel', 'Bleu graduel', 'Jaune graduel', 'Cyan graduel', 'Violet graduel',\n  'Blanc graduel', 'Fondu rouge/vert', 'Fondu rouge/bleu', 'Fondu vert/bleu', 'Strobe 7 couleurs', 'Strobe rouge',\n  'Strobe vert', 'Strobe bleu', 'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc', 'Saut 7 couleurs',\n]);\n\nconst driver = simple({\n  power: (on) => [0xcc, on ? 0x23 : 0x24, 0x33],\n  // Pas de trame de luminosité : elle est appliquée à la couleur.\n  color: (rgb, level) => {\n    const { r, g, b } = scale(rgb, level);\n    return [0x56, r, g, b, 0x00, 0xf0, 0xaa];\n  },\n  // Échelle inversée : 0x01 est le plus rapide, 0x1f déjà très lent.\n  effect: (id, speed) => [[0xbb, id, clamp(0x1f - ((speed - 1) / 99) * 0x1e, 0x01, 0x1f), 0x44]],\n  effects: EFFECTS,\n  query: [0xef, 0x01, 0x77],\n  // `66 ?? 23|24 … 99` : seul l'allumage est repris, la couleur reçue est déjà atténuée.\n  decode: (state, bytes) =>\n    bytes.length === 12 && bytes[0] === 0x66 && bytes[11] === 0x99 && (bytes[2] === 0x23 || bytes[2] === 0x24)\n      ? { ...state, power: bytes[2] === 0x23 }\n      : null,\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "query",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 37,
+          "name": "Fondu 7 couleurs"
+        },
+        {
+          "id": 38,
+          "name": "Rouge graduel"
+        },
+        {
+          "id": 39,
+          "name": "Vert graduel"
+        },
+        {
+          "id": 40,
+          "name": "Bleu graduel"
+        },
+        {
+          "id": 41,
+          "name": "Jaune graduel"
+        },
+        {
+          "id": 42,
+          "name": "Cyan graduel"
+        },
+        {
+          "id": 43,
+          "name": "Violet graduel"
+        },
+        {
+          "id": 44,
+          "name": "Blanc graduel"
+        },
+        {
+          "id": 45,
+          "name": "Fondu rouge/vert"
+        },
+        {
+          "id": 46,
+          "name": "Fondu rouge/bleu"
+        },
+        {
+          "id": 47,
+          "name": "Fondu vert/bleu"
+        },
+        {
+          "id": 48,
+          "name": "Strobe 7 couleurs"
+        },
+        {
+          "id": 49,
+          "name": "Strobe rouge"
+        },
+        {
+          "id": 50,
+          "name": "Strobe vert"
+        },
+        {
+          "id": 51,
+          "name": "Strobe bleu"
+        },
+        {
+          "id": 52,
+          "name": "Strobe jaune"
+        },
+        {
+          "id": 53,
+          "name": "Strobe cyan"
+        },
+        {
+          "id": 54,
+          "name": "Strobe violet"
+        },
+        {
+          "id": 55,
+          "name": "Strobe blanc"
+        },
+        {
+          "id": 56,
+          "name": "Saut 7 couleurs"
+        }
+      ],
+      "effectIdRange": [
+        37,
+        56
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "bj-led",
+    "name": "BJ_LED / MohuanLED (Rubans LED)",
+    "brand": "MohuanLED",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "BJ_LED"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "",
+      "write": "EE01",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Rubans BJ_LED (app MohuanLED).\n * Écrit d'après le projet 8none1/bj_led (MIT). Pas encore essayé ici sur un vrai appareil.\n */\nconst { clamp, effectList, scale, simple } = kit;\n\nconst EFFECTS = effectList(0, [\n  'Boucle de couleurs', 'Rouge graduel', 'Vert graduel', 'Bleu graduel', 'Jaune graduel', 'Cyan graduel', 'Violet graduel',\n  'Blanc graduel', 'Fondu rouge/vert', 'Fondu rouge/bleu', 'Fondu vert/bleu', 'Fondu arc-en-ciel', 'Strobe couleurs',\n  'Strobe rouge', 'Strobe vert', 'Strobe bleu', 'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc',\n  'Saut de couleurs', 'Saut 3 couleurs',\n]);\n\nconst driver = simple({\n  power: (on) => [0x69, 0x96, 0x02, 0x01, on ? 1 : 0],\n  color: (rgb, level) => {\n    const { r, g, b } = scale(rgb, level);\n    return [0x69, 0x96, 0x05, 0x02, r, g, b];\n  },\n  // 1 = rapide, 10 = lent. Au-delà, le ruban réagit bizarrement.\n  effect: (id, speed) => [[0x69, 0x96, 0x03, 0x03, id, clamp(10 - ((speed - 1) / 99) * 9, 1, 10)]],\n  effects: EFFECTS,\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 0,
+          "name": "Boucle de couleurs"
+        },
+        {
+          "id": 1,
+          "name": "Rouge graduel"
+        },
+        {
+          "id": 2,
+          "name": "Vert graduel"
+        },
+        {
+          "id": 3,
+          "name": "Bleu graduel"
+        },
+        {
+          "id": 4,
+          "name": "Jaune graduel"
+        },
+        {
+          "id": 5,
+          "name": "Cyan graduel"
+        },
+        {
+          "id": 6,
+          "name": "Violet graduel"
+        },
+        {
+          "id": 7,
+          "name": "Blanc graduel"
+        },
+        {
+          "id": 8,
+          "name": "Fondu rouge/vert"
+        },
+        {
+          "id": 9,
+          "name": "Fondu rouge/bleu"
+        },
+        {
+          "id": 10,
+          "name": "Fondu vert/bleu"
+        },
+        {
+          "id": 11,
+          "name": "Fondu arc-en-ciel"
+        },
+        {
+          "id": 12,
+          "name": "Strobe couleurs"
+        },
+        {
+          "id": 13,
+          "name": "Strobe rouge"
+        },
+        {
+          "id": 14,
+          "name": "Strobe vert"
+        },
+        {
+          "id": 15,
+          "name": "Strobe bleu"
+        },
+        {
+          "id": 16,
+          "name": "Strobe jaune"
+        },
+        {
+          "id": 17,
+          "name": "Strobe cyan"
+        },
+        {
+          "id": 18,
+          "name": "Strobe violet"
+        },
+        {
+          "id": 19,
+          "name": "Strobe blanc"
+        },
+        {
+          "id": 20,
+          "name": "Saut de couleurs"
+        },
+        {
+          "id": 21,
+          "name": "Saut 3 couleurs"
+        }
+      ],
+      "effectIdRange": [
+        0,
+        21
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "sp110e",
+    "name": "SP110E (Rubans adressables)",
+    "brand": "SP110E",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "SP110E"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "FFE0",
+      "write": "FFE1",
+      "notify": "",
+      "writeMode": "auto",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Contrôleur SP110E pour rubans adressables WS2811, SK6812 et autres (app LED Hue).\n * Écrit d'après le projet roslovets/SP110E (MIT). Pas encore essayé ici sur un vrai appareil.\n * Trames de 4 octets : 3 de données, puis la commande. Le type de puce et le nombre de LED se règlent dans l'app d'origine.\n */\nconst { byte, simple } = kit;\n\nconst driver = simple({\n  power: (on) => [0x00, 0x00, 0x00, on ? 0xaa : 0xab],\n  color: ({ r, g, b }) => [r, g, b, 0x1e],\n  brightness: (level) => [byte((level * 255) / 100), 0x00, 0x00, 0x2a],\n  effect: (id, speed) => [[id, 0x00, 0x00, 0x2c], [byte((speed * 255) / 100), 0x00, 0x00, 0x03]],\n  // Les 121 effets n'ont pas de nom connu.\n  effects: [{ id: 1, name: 'Effet 1' }],\n  effectIdRange: [1, 121],\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 1,
+          "name": "Effet 1"
+        }
+      ],
+      "effectIdRange": [
+        1,
+        121
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "govee-h6001",
+    "name": "Govee classique (H6001, H6127…)",
+    "brand": "Govee / Minger",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "lightbulb.fill",
+    "keywords": [
+      "H6001",
+      "H6113",
+      "H6127"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "00010203-0405-0607-0809-0A0B0C0D1910",
+      "write": "00010203-0405-0607-0809-0A0B0C0D2B11",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Premiers Govee, commande de couleur `02` : ampoule H6001 (aussi vendue par Minger), rubans H6113 et H6127.\n * Écrit d'après les captures de chvolkmann/govee_btled et d'egold555/Govee-Reverse-Engineering. Pas encore essayé ici sur un vrai appareil.\n *\n * 33 | commande | données, complétées par des zéros jusqu'à 19 octets | XOR des 19 octets\n */\nconst { byte, clamp, parseHex, simple } = kit;\n\n/** Complétée par des zéros jusqu'à 19 octets, puis XOR. */\nfunction frame(...data) {\n  const body = [0x33, ...data, ...Array (18 - data.length).fill(0)];\n  return [...body, body.reduce((acc, b) => acc ^ b, 0)];\n}\n\n/** Les LED blanches n'acceptent que les teintes de l'app Govee : une tous les 100 K depuis 2000 K. */\nconst WHITES = parseHex(`\n  ff8912 ff8e21 ff932c ff9836 ff9d3f ffa148 ffa54f ffa957 ffad5e ffb165 ffb46b ffb872 ffbb78\n  ffbe7e ffc184 ffc489 ffc78f ffc994 ffcc99 ffce9f ffd1a3 ffd3a8 ffd5ad ffd7b1 ffd9b6 ffdbba\n  ffddbe ffdfc2 ffe1c6 ffe3ca ffe4ce ffe6d2 ffe8d5 ffe9d9 ffebdc ffece0 ffeee3 ffefe6 fff0e9\n  fff2ec fff3ef fff4f2 fff5f5 fff6f8 fff8fb fff9fd fef9ff fcf7ff f9f6ff f7f5ff f5f3ff`);\nfunction shade(kelvin) {\n  const start = clamp((kelvin - 2000) / 100, 0, WHITES.length / 3 - 1) * 3;\n  return WHITES.slice(start, start + 3);\n}\n\n// Mode manuel (02), couleur, LED blanches oui ou non, teinte de blanc.\nconst driver = simple({\n  power: (on) => frame(0x01, on ? 1 : 0),\n  color: ({ r, g, b }) => frame(0x05, 0x02, r, g, b, 0x00, ...shade(2000)),\n  brightness: (level) => frame(0x04, byte((level * 255) / 100)),\n  white: (kelvin) => frame(0x05, 0x02, 0xff, 0xff, 0xff, 0x01, ...shade(kelvin)),\n  // Modèle inconnu : à essayer, sans certitude.\n  match: (ad) => (/^(govee|ihoment|minger)_h[67]/i.test(ad.name ?? '') ? { confidence: 'possible', mac: null, productId: null } : null),\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness"
+      ],
+      "effects": [],
+      "effectIdRange": [],
+      "schedules": null,
+      "matches": true
+    }
+  },
+  {
+    "format": 1,
+    "id": "govee-bulb",
+    "name": "Govee Ampoules et lampes (H6004…)",
+    "brand": "Govee",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "lightbulb.fill",
+    "keywords": [
+      "H6004",
+      "H6052",
+      "H6058",
+      "H613B",
+      "H613D"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "00010203-0405-0607-0809-0A0B0C0D1910",
+      "write": "00010203-0405-0607-0809-0A0B0C0D2B11",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Ampoules et lampes Govee à commande de couleur `0d`, luminosité sur 100 : H6004, H6052, H6058, H613B, H613D.\n * Écrit d'après homebridge-govee (MIT) et les notes d'egold555/Govee-Reverse-Engineering. Pas encore essayé ici sur un vrai appareil.\n * Les modèles récents chiffrent leurs échanges et ignorent ces trames.\n */\nconst { kelvinToRgb, simple } = kit;\n\n/** Complétée par des zéros jusqu'à 19 octets, puis XOR. */\nfunction frame(...data) {\n  const body = [0x33, ...data, ...Array (18 - data.length).fill(0)];\n  return [...body, body.reduce((acc, b) => acc ^ b, 0)];\n}\n\nconst driver = simple({\n  power: (on) => frame(0x01, on ? 1 : 0),\n  color: ({ r, g, b }) => frame(0x05, 0x0d, r, g, b),\n  brightness: (level) => frame(0x04, level),\n  // Teinte approchée, température exacte en kelvins, teinte répétée.\n  white: (kelvin) => {\n    const { r, g, b } = kelvinToRgb(kelvin);\n    return frame(0x05, 0x0d, r, g, b, kelvin >> 8, kelvin & 0xff, r, g, b);\n  },\n  // Modèle inconnu : à essayer, sans certitude.\n  match: (ad) => (/^(govee|ihoment|minger)_h[67]/i.test(ad.name ?? '') ? { confidence: 'possible', mac: null, productId: null } : null),\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness"
+      ],
+      "effects": [],
+      "effectIdRange": [],
+      "schedules": null,
+      "matches": true
+    }
+  },
+  {
+    "format": 1,
+    "id": "govee-h6005",
+    "name": "Govee H6005 (Ampoule LED)",
+    "brand": "Govee",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "lightbulb.fill",
+    "keywords": [
+      "H6005"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "00010203-0405-0607-0809-0A0B0C0D1910",
+      "write": "00010203-0405-0607-0809-0A0B0C0D2B11",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Ampoule Govee H6005 : comme la H6004, mais luminosité sur 255.\n * Écrit d'après homebridge-govee (MIT) et les notes d'egold555/Govee-Reverse-Engineering. Pas encore essayé ici sur un vrai appareil.\n */\nconst { byte, kelvinToRgb, simple } = kit;\n\n/** Complétée par des zéros jusqu'à 19 octets, puis XOR. */\nfunction frame(...data) {\n  const body = [0x33, ...data, ...Array (18 - data.length).fill(0)];\n  return [...body, body.reduce((acc, b) => acc ^ b, 0)];\n}\n\nconst driver = simple({\n  power: (on) => frame(0x01, on ? 1 : 0),\n  color: ({ r, g, b }) => frame(0x05, 0x0d, r, g, b),\n  brightness: (level) => frame(0x04, byte((level * 255) / 100)),\n  // Teinte approchée, température exacte en kelvins, teinte répétée.\n  white: (kelvin) => {\n    const { r, g, b } = kelvinToRgb(kelvin);\n    return frame(0x05, 0x0d, r, g, b, kelvin >> 8, kelvin & 0xff, r, g, b);\n  },\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness"
+      ],
+      "effects": [],
+      "effectIdRange": [],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "govee-rgbic",
+    "name": "Govee RGBIC (H6199, H617A…)",
+    "brand": "Govee",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "H6053",
+      "H6072",
+      "H6199",
+      "H617A"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "00010203-0405-0607-0809-0A0B0C0D1910",
+      "write": "00010203-0405-0607-0809-0A0B0C0D2B11",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Govee RGBIC à segments, luminosité sur 255 : H6053, H6072, H6199, H617A. Toute la lampe prend la même couleur.\n * Écrit d'après homebridge-govee (MIT) et les notes d'egold555/Govee-Reverse-Engineering. Pas encore essayé ici sur un vrai appareil.\n * Les modèles récents chiffrent leurs échanges et ignorent ces trames.\n */\nconst { byte, kelvinToRgb, simple } = kit;\n\n/** Complétée par des zéros jusqu'à 19 octets, puis XOR. */\nfunction frame(...data) {\n  const body = [0x33, ...data, ...Array (18 - data.length).fill(0)];\n  return [...body, body.reduce((acc, b) => acc ^ b, 0)];\n}\n\n// `ff 7f` : tous les segments.\nconst driver = simple({\n  power: (on) => frame(0x01, on ? 1 : 0),\n  color: ({ r, g, b }) => frame(0x05, 0x15, 0x01, r, g, b, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x7f),\n  brightness: (level) => frame(0x04, byte((level * 255) / 100)),\n  white: (kelvin) => {\n    const { r, g, b } = kelvinToRgb(kelvin);\n    return frame(0x05, 0x15, 0x01, 0xff, 0xff, 0xff, kelvin >> 8, kelvin & 0xff, r, g, b, 0xff, 0x7f);\n  },\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness"
+      ],
+      "effects": [],
+      "effectIdRange": [],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "govee-rgbic-100",
+    "name": "Govee RGBIC (H6102, H617E…)",
+    "brand": "Govee",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "H6102",
+      "H617E"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "00010203-0405-0607-0809-0A0B0C0D1910",
+      "write": "00010203-0405-0607-0809-0A0B0C0D2B11",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Govee RGBIC à segments, luminosité sur 100 : H6102, H617E. Toute la lampe prend la même couleur.\n * Écrit d'après homebridge-govee (MIT) et les notes d'egold555/Govee-Reverse-Engineering. Pas encore essayé ici sur un vrai appareil.\n * Les modèles récents chiffrent leurs échanges et ignorent ces trames.\n */\nconst { kelvinToRgb, simple } = kit;\n\n/** Complétée par des zéros jusqu'à 19 octets, puis XOR. */\nfunction frame(...data) {\n  const body = [0x33, ...data, ...Array (18 - data.length).fill(0)];\n  return [...body, body.reduce((acc, b) => acc ^ b, 0)];\n}\n\n// `ff 7f` : tous les segments.\nconst driver = simple({\n  power: (on) => frame(0x01, on ? 1 : 0),\n  color: ({ r, g, b }) => frame(0x05, 0x15, 0x01, r, g, b, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x7f),\n  brightness: (level) => frame(0x04, level),\n  white: (kelvin) => {\n    const { r, g, b } = kelvinToRgb(kelvin);\n    return frame(0x05, 0x15, 0x01, 0xff, 0xff, 0xff, kelvin >> 8, kelvin & 0xff, r, g, b, 0xff, 0x7f);\n  },\n  // Modèle inconnu : à essayer, sans certitude.\n  match: (ad) => (/^(govee|ihoment|minger)_h[67]/i.test(ad.name ?? '') ? { confidence: 'possible', mac: null, productId: null } : null),\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness"
+      ],
+      "effects": [],
+      "effectIdRange": [],
+      "schedules": null,
+      "matches": true
+    }
+  },
+  {
+    "format": 1,
+    "id": "philips-hue",
+    "name": "Philips Hue (Bluetooth)",
+    "brand": "Philips Hue",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "lightbulb.fill",
+    "keywords": [
+      "Hue"
+    ],
+    "serviceUUIDs": [
+      "FE0F"
+    ],
+    "ble": {
+      "service": "932C32BD-0000-47A2-835A-A8D455B859DD",
+      "write": "932C32BD-0007-47A2-835A-A8D455B859DD",
+      "notify": "932C32BD-0007-47A2-835A-A8D455B859DD",
+      "writeMode": "withResponse",
+      "intervalMs": 100
+    },
+    "code": "/**\n * Lampes Philips Hue Bluetooth, sans pont. Écrit d'après le projet flip-dots/HueBLE (MIT). Pas encore essayé ici sur un vrai appareil.\n * Suite de champs : numéro, longueur, valeur (petit-boutiste).\n * La lampe doit d'abord être en mode association (app Hue, réglage pour assistant vocal); iOS demande alors de jumeler.\n */\nconst { clamp, simple } = kit;\n\nconst word = (value) => [value & 0xff, value >> 8];\n\n/** sRGB → coordonnées CIE xy. Le noir n'a pas de teinte : blanc D65. */\nfunction xy({ r, g, b }) {\n  const [R, G, B] = [r, g, b].map((v) => (v / 255 > 0.04045 ? ((v / 255 + 0.055) / 1.055) ** 2.4 : v / 255 / 12.92));\n  const X = 0.4124 * R + 0.3576 * G + 0.1805 * B;\n  const Y = 0.2126 * R + 0.7152 * G + 0.0722 * B;\n  const sum = X + Y + 0.0193 * R + 0.1192 * G + 0.9505 * B;\n  const [x, y] = sum === 0 ? [0.3127, 0.329] : [X / sum, Y / sum];\n  return [0x04, 0x04, ...word(Math.floor(x * 0xffff)), ...word(Math.floor(y * 0xffff))];\n}\n\nconst level254 = (level) => [0x02, 0x01, clamp((level * 254) / 100, 1, 254)];\n/** Une couleur n'arrête pas un effet : il faut le dire. Pas envoyé sinon, les anciennes lampes n'ont pas ce champ. */\nconst stop = (kind) => (kind === 'effect' ? [0x06, 0x01, 0x00] : []);\n\nconst driver = simple({\n  power: (on) => [0x01, 0x01, on ? 1 : 0],\n  color: (rgb, _level, state) => [...xy(rgb), ...stop(state.look.kind)],\n  brightness: level254,\n  // En mireds, 153 à 500.\n  white: (kelvin, _level, state) => [0x03, 0x02, ...word(clamp(1_000_000 / kelvin, 153, 500)), ...stop(state.look.kind)],\n  effect: (id, speed, level, state) => [[\n    0x01, 0x01, 0x01, ...level254(level), ...xy(state.rgb), 0x06, 0x01, id, 0x08, 0x01, clamp((speed * 254) / 100, 0, 254),\n  ]],\n  effects: [\n    { id: 1, name: 'Bougie' }, { id: 2, name: 'Cheminée' }, { id: 3, name: 'Prisme' }, { id: 9, name: 'Lever de soleil' },\n    { id: 10, name: 'Étincelles' }, { id: 11, name: 'Opale' }, { id: 12, name: 'Scintillement' }, { id: 13, name: 'Coucher de soleil' },\n    { id: 14, name: 'Sous l’eau' }, { id: 15, name: 'Cosmos' }, { id: 16, name: 'Rayon de soleil' }, { id: 17, name: 'Enchantement' },\n  ],\n  /** Seul l'allumage est repris : l'écho de la luminosité ferait reculer le curseur. */\n  decode(state, bytes) {\n    for (let i = 0; i + 2 < bytes.length; i += 2 + bytes[i + 1]) {\n      if (bytes[i] === 0x01 && bytes[i + 1] === 1) return { ...state, power: bytes[i + 2] === 1 };\n    }\n    return null;\n  },\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 1,
+          "name": "Bougie"
+        },
+        {
+          "id": 2,
+          "name": "Cheminée"
+        },
+        {
+          "id": 3,
+          "name": "Prisme"
+        },
+        {
+          "id": 9,
+          "name": "Lever de soleil"
+        },
+        {
+          "id": 10,
+          "name": "Étincelles"
+        },
+        {
+          "id": 11,
+          "name": "Opale"
+        },
+        {
+          "id": 12,
+          "name": "Scintillement"
+        },
+        {
+          "id": 13,
+          "name": "Coucher de soleil"
+        },
+        {
+          "id": 14,
+          "name": "Sous l’eau"
+        },
+        {
+          "id": 15,
+          "name": "Cosmos"
+        },
+        {
+          "id": 16,
+          "name": "Rayon de soleil"
+        },
+        {
+          "id": 17,
+          "name": "Enchantement"
+        }
+      ],
+      "effectIdRange": [
+        1,
+        17
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "neewer-rgb",
+    "name": "Neewer RGB (Panneaux vidéo)",
+    "brand": "Neewer",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.panel.fill",
+    "keywords": [
+      "RGB176",
+      "RGB18",
+      "RGB190",
+      "RGB450",
+      "RGB480",
+      "RGB530",
+      "RGB650",
+      "RGB660",
+      "RGB960",
+      "RGB-P200",
+      "RGB-P280",
+      "SL70",
+      "SL-70",
+      "SL80",
+      "SL-80"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "69400001-B5A3-F393-E0A9-E50E24DCCA99",
+      "write": "69400002-B5A3-F393-E0A9-E50E24DCCA99",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 50
+    },
+    "code": "/**\n * Panneaux vidéo Neewer RGB (app Neewer). `78`, commande, longueur, données, somme.\n * Écrit d'après les projets NeewerLite et NeewerLite-Python (MIT). Pas encore essayé ici sur un vrai appareil.\n * Les modèles « Infinity » (RGB1, RGB1200, SL90, CB60…) exigent l'adresse MAC dans chaque trame, qu'iOS ne donne pas : non pris en charge.\n */\nconst { clamp, effectList, simple, sum8, toHsv } = kit;\n\nconst seal = (bytes) => [...bytes, sum8(bytes)];\n\nconst driver = simple({\n  power: (on) => seal([0x78, 0x81, 0x01, on ? 1 : 2]),\n  color: (rgb, level) => {\n    const { h, s, v } = toHsv(rgb);\n    return seal([0x78, 0x86, 0x04, h & 0xff, h >> 8, s, Math.round((v * level) / 100)]);\n  },\n  // En centaines de kelvins. 3200 à 5600 K : la plage commune à tous ces modèles.\n  white: (kelvin, level) => seal([0x78, 0x87, 0x02, level, clamp(kelvin / 100, 32, 56)]),\n  // Pas de vitesse.\n  effect: (id, _speed, level) => [seal([0x78, 0x88, 0x02, level, id])],\n  effects: effectList(1, ['Police', 'Ambulance', 'Pompiers', 'Feu d’artifice', 'Fête', 'Bougie', 'Paparazzi', 'Écran de télé', 'Éclairs']),\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 1,
+          "name": "Police"
+        },
+        {
+          "id": 2,
+          "name": "Ambulance"
+        },
+        {
+          "id": 3,
+          "name": "Pompiers"
+        },
+        {
+          "id": 4,
+          "name": "Feu d’artifice"
+        },
+        {
+          "id": 5,
+          "name": "Fête"
+        },
+        {
+          "id": 6,
+          "name": "Bougie"
+        },
+        {
+          "id": 7,
+          "name": "Paparazzi"
+        },
+        {
+          "id": 8,
+          "name": "Écran de télé"
+        },
+        {
+          "id": 9,
+          "name": "Éclairs"
+        }
+      ],
+      "effectIdRange": [
+        1,
+        9
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "neewer-cct",
+    "name": "Neewer Bicolore (Panneaux vidéo)",
+    "brand": "Neewer",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.panel.fill",
+    "keywords": [
+      "SNL480",
+      "SNL530",
+      "SNL660",
+      "SNL960",
+      "SNL1320",
+      "SNL1920",
+      "SRP16",
+      "SRP18",
+      "WRP18",
+      "ZRP16",
+      "NL140"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "69400001-B5A3-F393-E0A9-E50E24DCCA99",
+      "write": "69400002-B5A3-F393-E0A9-E50E24DCCA99",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 50
+    },
+    "code": "/**\n * Panneaux vidéo Neewer à deux blancs (app Neewer). `78`, commande, longueur, données, somme.\n * Écrit d'après le projet NeewerLite-Python (MIT). Pas encore essayé ici sur un vrai appareil.\n */\nconst { clamp, simple, sum8 } = kit;\n\nconst seal = (bytes) => [...bytes, sum8(bytes)];\n\nconst driver = simple({\n  power: (on) => seal([0x78, 0x81, 0x01, on ? 1 : 2]),\n  brightness: (level) => seal([0x78, 0x82, 0x01, level]),\n  white: (kelvin) => seal([0x78, 0x83, 0x01, clamp(kelvin / 100, 32, 56)]),\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "white",
+        "brightness",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "white",
+        "brightness"
+      ],
+      "effects": [],
+      "effectIdRange": [],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "neewer-home",
+    "name": "Neewer Home (Néons et panneaux)",
+    "brand": "Neewer",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "NH-PD"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "69400001-B5A3-F393-E0A9-E50E24DCCA99",
+      "write": "69400002-B5A3-F393-E0A9-E50E24DCCA99",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 50
+    },
+    "code": "/**\n * Lumières d'ambiance Neewer Home NH-PD… : néons, panneaux, appliques. `7a`, commande, longueur, données, somme.\n * Écrit d'après la documentation du projet NeewerLite (MIT). Pas encore essayé ici sur un vrai appareil.\n */\nconst { clamp, simple, sum8, toHsv } = kit;\n\nconst seal = (bytes) => [...bytes, sum8(bytes)];\n\n// Luminosité sur 1000, coupée en dizaines et unités : le pourcentage, puis 0.\nconst driver = simple({\n  power: (on) => seal([0x7a, 0x0a, 0x01, on ? 1 : 2]),\n  color: (rgb, level) => {\n    const { h, s, v } = toHsv(rgb);\n    return seal([0x7a, 0x0d, 0x00, 0x0a, level, 0x00, 0x01, v, h >> 8, h & 0xff, s, 0x00, 0x01, 0x00]);\n  },\n  brightness: (level) => seal([0x7a, 0x0b, 0x03, 0x00, level, 0x00]),\n  white: (kelvin, level) => seal([0x7a, 0x0c, 0x06, level, 0x00, clamp(kelvin / 100, 25, 85), 0x00, 0x01, 0x00]),\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness"
+      ],
+      "effects": [],
+      "effectIdRange": [],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "playbulb",
+    "name": "MiPow Playbulb",
+    "brand": "MiPow",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "lightbulb.fill",
+    "keywords": [
+      "PLAYBULB"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "",
+      "write": "FFFC",
+      "notify": "",
+      "writeMode": "auto",
+      "intervalMs": 40
+    },
+    "code": "/**\n * MiPow Playbulb séries BTL2xx à BTL5xx : Rainbow, Smart, Spot, Candle, String…\n * Écrit d'après le projet Heckie75/Mipow-Playbulb-BTL201 (MIT). Pas encore essayé ici sur un vrai appareil.\n * 4 octets : blanc, rouge, vert, bleu. Tout à zéro éteint l'ampoule. Les effets passent par un autre canal (FFFB) : pas repris.\n */\nconst { scale, simple } = kit;\n\nconst driver = simple({\n  color: (rgb, level) => {\n    const { r, g, b } = scale(rgb, level);\n    return [0x00, r, g, b];\n  },\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness"
+      ],
+      "effects": [],
+      "effectIdRange": [],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "x-rocker",
+    "name": "X Rocker (Fauteuils de jeu)",
+    "brand": "X Rocker",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "chair.lounge.fill",
+    "keywords": [
+      "XROCKER"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "FFE0",
+      "write": "FFE1",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Fauteuils de jeu X Rocker. Trames fixes `7b … bf`, sans checksum.\n * Écrit d'après les modèles du projet dave-code-ruiz/elkbledom (MIT). Pas encore essayé ici sur un vrai appareil.\n */\nconst { effectList, simple } = kit;\n\nconst EFFECTS = effectList(135, [\n  'Saut 3 couleurs', 'Saut 7 couleurs', 'Fondu 3 couleurs', 'Fondu 7 couleurs', 'Rouge graduel', 'Vert graduel',\n  'Bleu graduel', 'Jaune graduel', 'Cyan graduel', 'Violet graduel', 'Blanc graduel', 'Fondu rouge/vert',\n  'Fondu rouge/bleu', 'Fondu vert/bleu', 'Strobe 7 couleurs', 'Strobe rouge', 'Strobe vert', 'Strobe bleu',\n  'Strobe jaune', 'Strobe cyan', 'Strobe violet', 'Strobe blanc',\n]);\n\nconst driver = simple({\n  power: (on) => (on ? [0x7b, 0xff, 0x04, 0x01, 0xff, 0xff, 0xff, 0xff, 0xbf] : [0x7b, 0xff, 0x04, 0x00, 0xff, 0xff, 0xff, 0xff, 0xbf]),\n  color: ({ r, g, b }) => [0x7b, 0xff, 0x05, 0x03, r, g, b, 0xff, 0xbf],\n  brightness: (level) => [0x7b, 0x04, 0x01, level, 0xff, 0xff, 0xff, 0xff, 0xbf],\n  effect: (id, speed) => [[0x7b, 0xff, 0x03, id, 0x03, 0xff, 0xff, 0xff, 0xbf], [0x7b, 0xff, 0x02, speed, 0xff, 0xff, 0xff, 0xff, 0xbf]],\n  effects: EFFECTS,\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 135,
+          "name": "Saut 3 couleurs"
+        },
+        {
+          "id": 136,
+          "name": "Saut 7 couleurs"
+        },
+        {
+          "id": 137,
+          "name": "Fondu 3 couleurs"
+        },
+        {
+          "id": 138,
+          "name": "Fondu 7 couleurs"
+        },
+        {
+          "id": 139,
+          "name": "Rouge graduel"
+        },
+        {
+          "id": 140,
+          "name": "Vert graduel"
+        },
+        {
+          "id": 141,
+          "name": "Bleu graduel"
+        },
+        {
+          "id": 142,
+          "name": "Jaune graduel"
+        },
+        {
+          "id": 143,
+          "name": "Cyan graduel"
+        },
+        {
+          "id": 144,
+          "name": "Violet graduel"
+        },
+        {
+          "id": 145,
+          "name": "Blanc graduel"
+        },
+        {
+          "id": 146,
+          "name": "Fondu rouge/vert"
+        },
+        {
+          "id": 147,
+          "name": "Fondu rouge/bleu"
+        },
+        {
+          "id": 148,
+          "name": "Fondu vert/bleu"
+        },
+        {
+          "id": 149,
+          "name": "Strobe 7 couleurs"
+        },
+        {
+          "id": 150,
+          "name": "Strobe rouge"
+        },
+        {
+          "id": 151,
+          "name": "Strobe vert"
+        },
+        {
+          "id": 152,
+          "name": "Strobe bleu"
+        },
+        {
+          "id": 153,
+          "name": "Strobe jaune"
+        },
+        {
+          "id": 154,
+          "name": "Strobe cyan"
+        },
+        {
+          "id": 155,
+          "name": "Strobe violet"
+        },
+        {
+          "id": 156,
+          "name": "Strobe blanc"
+        }
+      ],
+      "effectIdRange": [
+        135,
+        156
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
+    "id": "dmrrba",
+    "name": "DMRRBA (Lampes LED)",
+    "brand": "DMRRBA",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "lightbulb.fill",
+    "keywords": [
+      "DMRRBA"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "6E400001-B5A3-F393-E0A9-E50E24DCCA9E",
+      "write": "6E400002-B5A3-F393-E0A9-E50E24DCCA9E",
+      "notify": "",
+      "writeMode": "auto",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Lampes DMRRBA-007. Trames `5a`, longueur variable, sans checksum.\n * Écrit d'après les modèles du projet dave-code-ruiz/elkbledom (MIT). Pas encore essayé ici sur un vrai appareil.\n */\nconst { effectList, simple } = kit;\n\nconst driver = simple({\n  power: (on) => [0x5a, 0x01, 0x02, on ? 1 : 0],\n  color: ({ r, g, b }) => [0x5a, 0x07, 0x01, r, g, b],\n  brightness: (level) => [0x5a, 0x03, 0x01, level, 0x00],\n  effect: (id, speed) => [[0x5a, 0x04, 0x01, id], [0x5a, 0x04, 0x04, speed]],\n  effects: effectList(1, ['Flash', 'Fondu 3 couleurs', 'Fondu arc-en-ciel', 'Saut 3 couleurs', 'Saut arc-en-ciel', 'Respiration', 'Colt', 'Bougie', 'Ambulance']),\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 1,
+          "name": "Flash"
+        },
+        {
+          "id": 2,
+          "name": "Fondu 3 couleurs"
+        },
+        {
+          "id": 3,
+          "name": "Fondu arc-en-ciel"
+        },
+        {
+          "id": 4,
+          "name": "Saut 3 couleurs"
+        },
+        {
+          "id": 5,
+          "name": "Saut arc-en-ciel"
+        },
+        {
+          "id": 6,
+          "name": "Respiration"
+        },
+        {
+          "id": 7,
+          "name": "Colt"
+        },
+        {
+          "id": 8,
+          "name": "Bougie"
+        },
+        {
+          "id": 9,
+          "name": "Ambulance"
+        }
+      ],
+      "effectIdRange": [
+        1,
+        9
+      ],
+      "schedules": null,
+      "matches": false
+    }
   }
 ]

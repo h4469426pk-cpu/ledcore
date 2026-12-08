@@ -41,13 +41,16 @@ var LEDCore = (() => {
     byte: () => byte,
     clamp: () => clamp,
     clockFields: () => clockFields,
+    effectList: () => effectList,
     initialState: () => initialState,
     kelvinToRgb: () => kelvinToRgb,
     parseHex: () => parseHex,
     percent: () => percent,
     scale: () => scale,
+    simple: () => simple,
     sum8: () => sum8,
     toHex: () => toHex,
+    toHsv: () => toHsv,
     write: () => write
   });
   function clamp(value, min, max) {
@@ -104,6 +107,81 @@ var LEDCore = (() => {
       weekday: d.getDay() || 7
     };
   }
+  function toHsv({ r, g, b }) {
+    const max = Math.max(r, g, b);
+    const range = max - Math.min(r, g, b);
+    const sector = range === 0 ? 0 : max === r ? ((g - b) / range + 6) % 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
+    return { h: Math.round(sector * 60) % 360, s: max === 0 ? 0 : Math.round(range / max * 100), v: Math.round(max / 255 * 100) };
+  }
+  function simple(protocol) {
+    const { query, effects = [], match: match2, decode: decode2 } = protocol;
+    const range = protocol.effectIdRange ?? [Math.min(...effects.map((e) => e.id)), Math.max(...effects.map((e) => e.id))];
+    const tested = [
+      "power",
+      ...protocol.color ? ["color"] : [],
+      ...protocol.color || protocol.white ? ["white"] : [],
+      "brightness",
+      ...protocol.effect ? ["effect"] : []
+    ];
+    const send = (bytes, coalesce = null) => write(bytes, { coalesce, verified: false });
+    function paint(next, state) {
+      const { look, rgb, brightness: level } = next;
+      if (look.kind === "effect" && protocol.effect) return protocol.effect(look.id, look.speed, level, state).map((bytes, i) => send(bytes, `effect${i}`));
+      if (look.kind === "white" && protocol.white) return [send(protocol.white(look.kelvin, level, state), "color")];
+      if (!protocol.color) return [];
+      return [send(protocol.color(look.kind === "white" ? kelvinToRgb(look.kelvin) : rgb, level, state), "color")];
+    }
+    function power(on, state) {
+      if (protocol.power) return [send(protocol.power(on))];
+      return on ? paint(state, state) : [send(protocol.color({ r: 0, g: 0, b: 0 }, 100, state))];
+    }
+    function show(state, change, writes) {
+      const next = { ...state, ...change, power: true };
+      const wake = state.power === false && protocol.power ? power(true, state) : [];
+      return { state: next, writes: [...wake, ...writes ?? paint(next, state)] };
+    }
+    function encode2(state, command) {
+      if (command.type !== "raw" && command.type !== "connect" && command.type !== "query" && !tested.includes(command.type)) {
+        throw new Error(`Commande « ${command.type} » non prise en charge`);
+      }
+      switch (command.type) {
+        case "connect":
+          return { state: { ...state, power: null, lastPower: state.power ?? state.lastPower ?? null }, writes: query ? [send(query)] : [] };
+        case "query":
+          return { state, writes: query ? [send(query)] : [] };
+        case "power":
+          return { state: { ...state, power: command.on }, writes: power(command.on, state) };
+        case "color":
+          return show(state, { rgb: { r: byte(command.r), g: byte(command.g), b: byte(command.b) }, look: { kind: "color" } });
+        case "white":
+          return show(state, { look: { kind: "white", kelvin: clamp(command.kelvin, KELVIN_MIN, KELVIN_MAX) } });
+        case "brightness": {
+          const brightness = percent(command.value);
+          return show(state, { brightness }, protocol.brightness && [send(protocol.brightness(brightness), "brightness")]);
+        }
+        case "effect": {
+          const speed = percent(command.speed ?? (state.look.kind === "effect" ? state.look.speed : 50));
+          const brightness = percent(command.brightness ?? state.brightness);
+          const next = show(state, { brightness, look: { kind: "effect", id: clamp(command.id, ...range), speed } });
+          if (command.brightness !== void 0 && protocol.brightness) next.writes.push(send(protocol.brightness(brightness), "brightness"));
+          return next;
+        }
+        case "raw":
+          return { state, writes: [send(parseHex(command.hex))] };
+        default:
+          throw new Error(`Commande « ${command.type} » non prise en charge`);
+      }
+    }
+    return {
+      commands: ["connect", ...query ? ["query"] : [], ...tested, "raw"],
+      unverifiedCommands: tested,
+      ...protocol.effect ? { effects, effectIdRange: range } : {},
+      ...match2 ? { match: match2 } : {},
+      ...decode2 ? { decode: decode2 } : {},
+      encode: encode2
+    };
+  }
+  var effectList = (first, names) => names.map((name, i) => ({ id: first + i, name }));
 
   // generic-fuzzer.ts
   function checksum(bytes, algorithm) {
@@ -370,9 +448,16 @@ var LEDCore = (() => {
     driver = candidate;
   }
   function describe() {
-    const { commands, unverifiedCommands = [], effects = [], effectIdRange, schedules = null } = current();
+    const { commands, unverifiedCommands = [], effects = [], effectIdRange, schedules = null, match: match2 } = current();
     const ids = effects.map((effect) => effect.id);
-    return { commands, unverifiedCommands, effects, effectIdRange: effectIdRange ?? (ids.length ? [Math.min(...ids), Math.max(...ids)] : []), schedules };
+    return {
+      commands,
+      unverifiedCommands,
+      effects,
+      effectIdRange: effectIdRange ?? (ids.length ? [Math.min(...ids), Math.max(...ids)] : []),
+      schedules,
+      matches: typeof match2 === "function"
+    };
   }
   function encode(state, command) {
     const result = current().encode(state ?? initialState(), command);

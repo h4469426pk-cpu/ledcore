@@ -1,4 +1,4 @@
-import type { DeviceState, RGB, Write } from './types.ts';
+import type { Advertisement, Command, DeviceState, Driver, Encoded, Match, RGB, Write } from './types.ts';
 
 /** Arrondit et borne. Refuse NaN/Infinity, qui deviendraient silencieusement 0x00. */
 export function clamp(value: number, min: number, max: number): number {
@@ -70,3 +70,104 @@ export function clockFields(now: number) {
     weekday: d.getDay() || 7,
   };
 }
+
+/** Teinte 0 à 360, saturation et intensité 0 à 100. */
+export function toHsv({ r, g, b }: RGB): { h: number; s: number; v: number } {
+  const max = Math.max(r, g, b);
+  const range = max - Math.min(r, g, b);
+  const sector = range === 0 ? 0 : max === r ? ((g - b) / range + 6) % 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
+  return { h: Math.round(sector * 60) % 360, s: max === 0 ? 0 : Math.round((range / max) * 100), v: Math.round((max / 255) * 100) };
+}
+
+/** Ce qui change d'un protocole simple à l'autre : les trames. `level` et `speed` vont de 1 à 100. */
+export interface SimpleProtocol {
+  /** Absent : éteindre envoie du noir, allumer renvoie la dernière couleur. */
+  power?(on: boolean): number[];
+  /** Sans `brightness`, c'est à cette trame d'appliquer `level`. */
+  color?(rgb: RGB, level: number, state: DeviceState): number[];
+  brightness?(level: number): number[];
+  /** Absent : blanc mélangé en RGB. */
+  white?(kelvin: number, level: number, state: DeviceState): number[];
+  effect?(id: number, speed: number, level: number, state: DeviceState): number[][];
+  effects?: { id: number; name: string }[];
+  effectIdRange?: [number, number];
+  /** Demande d'état, envoyée aussi à la connexion. */
+  query?: number[];
+  match?(ad: Advertisement): Match | null;
+  decode?(state: DeviceState, bytes: number[]): DeviceState | null;
+}
+
+/** Pilote complet à partir des seules trames. Tout y est « à tester » : à n'utiliser que pour un protocole pas encore confirmé ici. */
+export function simple(protocol: SimpleProtocol): Driver {
+  const { query, effects = [], match, decode } = protocol;
+  const range = protocol.effectIdRange ?? [Math.min(...effects.map((e) => e.id)), Math.max(...effects.map((e) => e.id))];
+  const tested: Command['type'][] = [
+    'power', ...(protocol.color ? ['color' as const] : []), ...(protocol.color || protocol.white ? ['white' as const] : []), 'brightness',
+    ...(protocol.effect ? ['effect' as const] : []),
+  ];
+  const send = (bytes: number[], coalesce: string | null = null) => write(bytes, { coalesce, verified: false });
+
+  /** Trames de l'apparence de `next`. `state` est l'état d'avant. */
+  function paint(next: DeviceState, state: DeviceState): Write[] {
+    const { look, rgb, brightness: level } = next;
+    if (look.kind === 'effect' && protocol.effect) return protocol.effect(look.id, look.speed, level, state).map((bytes, i) => send(bytes, `effect${i}`));
+    if (look.kind === 'white' && protocol.white) return [send(protocol.white(look.kelvin, level, state), 'color')];
+    if (!protocol.color) return [];
+    return [send(protocol.color(look.kind === 'white' ? kelvinToRgb(look.kelvin) : rgb, level, state), 'color')];
+  }
+  function power(on: boolean, state: DeviceState): Write[] {
+    if (protocol.power) return [send(protocol.power(on))];
+    return on ? paint(state, state) : [send(protocol.color!({ r: 0, g: 0, b: 0 }, 100, state))];
+  }
+  function show(state: DeviceState, change: Partial<DeviceState>, writes?: Write[]): Encoded {
+    const next = { ...state, ...change, power: true };
+    // Sans trame d'allumage, la couleur suffit à rallumer.
+    const wake = state.power === false && protocol.power ? power(true, state) : [];
+    return { state: next, writes: [...wake, ...(writes ?? paint(next, state))] };
+  }
+
+  function encode(state: DeviceState, command: Command): Encoded {
+    if (command.type !== 'raw' && command.type !== 'connect' && command.type !== 'query' && !tested.includes(command.type)) {
+      throw new Error(`Commande « ${command.type} » non prise en charge`);
+    }
+    switch (command.type) {
+      case 'connect':
+        return { state: { ...state, power: null, lastPower: state.power ?? state.lastPower ?? null }, writes: query ? [send(query)] : [] };
+      case 'query':
+        return { state, writes: query ? [send(query)] : [] };
+      case 'power':
+        return { state: { ...state, power: command.on }, writes: power(command.on, state) };
+      case 'color':
+        return show(state, { rgb: { r: byte(command.r), g: byte(command.g), b: byte(command.b) }, look: { kind: 'color' } });
+      case 'white':
+        return show(state, { look: { kind: 'white', kelvin: clamp(command.kelvin, KELVIN_MIN, KELVIN_MAX) } });
+      case 'brightness': {
+        const brightness = percent(command.value);
+        return show(state, { brightness }, protocol.brightness && [send(protocol.brightness(brightness), 'brightness')]);
+      }
+      case 'effect': {
+        const speed = percent(command.speed ?? (state.look.kind === 'effect' ? state.look.speed : 50));
+        const brightness = percent(command.brightness ?? state.brightness);
+        const next = show(state, { brightness, look: { kind: 'effect', id: clamp(command.id, ...(range as [number, number])), speed } });
+        if (command.brightness !== undefined && protocol.brightness) next.writes.push(send(protocol.brightness(brightness), 'brightness'));
+        return next;
+      }
+      case 'raw':
+        return { state, writes: [send(parseHex(command.hex))] };
+      default:
+        throw new Error(`Commande « ${command.type} » non prise en charge`);
+    }
+  }
+
+  return {
+    commands: ['connect', ...(query ? ['query' as const] : []), ...tested, 'raw'],
+    unverifiedCommands: tested,
+    ...(protocol.effect ? { effects, effectIdRange: range as [number, number] } : {}),
+    ...(match ? { match } : {}),
+    ...(decode ? { decode } : {}),
+    encode,
+  };
+}
+
+/** Effets intégrés, dans l'ordre commun à beaucoup de contrôleurs. */
+export const effectList = (first: number, names: string[]) => names.map((name, i) => ({ id: first + i, name }));

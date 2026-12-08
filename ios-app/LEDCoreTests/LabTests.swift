@@ -290,6 +290,6 @@ struct LabTests {
             #expect(error?.localizedDescription.contains(reason) == true, "\(reason)")
             #expect(lab.exports == items, "rien n'est perdu")
         }
-        #expect(devices.engine.library.count == 2)
+        #expect(devices.engine.library.allSatisfy { devices.engine.isBuiltin($0.id) })
     }
 }

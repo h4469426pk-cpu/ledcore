@@ -18,6 +18,8 @@ nonisolated struct DriverInfo: Equatable, Identifiable, Sendable {
         var effects: [Effect]
         var effectIdRange: [Int]
         var schedules: Schedules?
+        /// Le code a sa propre fonction `match`.
+        var matches: Bool
     }
     var id: String
     var name: String
@@ -29,6 +31,7 @@ nonisolated struct DriverInfo: Equatable, Identifiable, Sendable {
     var effectIdRange: [Int]
     /// nil : pas d'horaires.
     var schedules: Schedules?
+    var matches: Bool
 
     init(_ file: DriverFile, _ features: Features) {
         id = file.id
@@ -40,6 +43,7 @@ nonisolated struct DriverInfo: Equatable, Identifiable, Sendable {
         effects = features.effects
         effectIdRange = features.effectIdRange
         schedules = features.schedules
+        matches = features.matches
     }
 }
 

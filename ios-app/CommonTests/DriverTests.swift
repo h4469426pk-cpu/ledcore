@@ -7,6 +7,7 @@ struct DriverTests {
     let on: JSONValue = ["type": "power", "on": true]
     let onHex = "7e 04 04 f0 00 01 ff 00 ef"
     let bar = "magic-light-bar", strip = "zengge-lednetwf"
+    let builtins = try! JSONDecoder().decode([DriverFile].self, from: resource("drivers", "json")).map(\.id)
 
     func engine() throws -> CoreEngine { CoreEngine(store: try driverStore(directory)) }
     func sent(_ engine: CoreEngine, _ id: String) throws -> String? { try engine.encode(driver: id, state: nil, command: on).writes.first?.bytes.hex }
@@ -25,11 +26,22 @@ struct DriverTests {
     @Test func lePremierLancementInstalleLesPilotesIntégrés() throws {
         let engine = try engine()
         #expect(engine.problems.isEmpty)
-        #expect(engine.drivers.map(\.id) == [strip, bar])
+        #expect(engine.drivers.map(\.id) == builtins)
         #expect(try sent(engine, bar) == onHex)
         #expect(try engine.encode(driver: strip, state: nil, command: ["type": "color", "r": 255, "g": 0, "b": 0]).writes.first?.bytes.hex
             == "00 00 80 00 00 08 09 0b 31 ff 00 00 00 00 0f 3f")
-        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: directory.path)) == ["\(bar).json", "\(strip).json"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty, "rien à copier tant que rien n'est modifié")
+    }
+
+    /// L'app croit `drivers.json` sur parole jusqu'au premier usage : chaque pilote doit s'exécuter ici et y être décrit fidèlement.
+    @Test func lesPilotesIntégrésFontCeQueLeurFicheAnnonce() throws {
+        let store = try driverStore(directory)
+        for file in store.builtins {
+            let runtime = try CoreRuntime(core: store.core, driver: file, log: { _ in })
+            #expect(try runtime.call("describe", []) == store.features[file.id], "\(file.id)")
+            let checks: [DriverCheck] = try runtime.call("check", [])
+            #expect(!checks.isEmpty, "\(file.id)")
+        }
     }
 
     @Test func unPiloteCrééSurvitAuRelancementPuisSeSupprime() async throws {
@@ -41,7 +53,7 @@ struct DriverTests {
         #expect(try sent(relaunched, "custom-1") == onHex)
         try relaunched.delete("custom-1")
         try relaunched.delete(bar)
-        #expect(try engine().library.map(\.id) == [strip, bar], "un pilote intégré ne se supprime pas")
+        #expect(try engine().library.map(\.id) == builtins, "un pilote intégré ne se supprime pas")
     }
 
     @Test func unPiloteIntégréSeModifieEtSeRéinitialise() async throws {
@@ -55,7 +67,7 @@ struct DriverTests {
         #expect(relaunched.isModified(edited))
         try relaunched.resetBuiltins()
         #expect(try sent(relaunched, bar) == onHex)
-        #expect(try engine().library.count == 3, "les pilotes personnels restent")
+        #expect(try engine().library.count == builtins.count + 1, "les pilotes personnels restent")
     }
 
     @Test func uneMiseÀJourDeLAppNeRemplaceQueLesPilotesNonModifiés() async throws {
@@ -64,9 +76,11 @@ struct DriverTests {
         edited.author = "Moi"
         try await first.save(edited)
         var shipped = try JSONDecoder().decode([DriverFile].self, from: resource("drivers", "json"))
+        // Les versions précédentes de l'app copiaient toutes les fiches.
+        for file in shipped where file.id != bar { try file.json().write(to: directory.appending(path: "\(file.id).json")) }
         for index in shipped.indices { shipped[index].version = "9" }
         let store = try DriverStore(directory: directory, core: resource("core", "js"), builtins: JSONEncoder().encode(shipped))
-        #expect(store.all().map(\.version) == ["9", "1.0"])
+        #expect(store.all().filter { $0.version != "9" }.map(\.id) == [bar])
     }
 
     // MARK: Sécurité
@@ -127,7 +141,7 @@ struct DriverTests {
         _ = try first.encode(driver: "custom-1", state: ["lent": true], command: on)
         let relaunched = try engine()
         #expect(relaunched.problems["custom-1"] != nil)
-        #expect(relaunched.drivers.map(\.id) == [strip, bar])
+        #expect(relaunched.drivers.map(\.id) == builtins)
         try await relaunched.save(custom(minimal(2)))
         #expect(try sent(engine(), "custom-1") == "02")
     }
@@ -160,7 +174,18 @@ struct DriverTests {
         #expect(matches("LEDnetWF02003300") == ["\(strip) certain"])
         #expect(matches("lednet-x") == ["\(strip) certain"])
         #expect(matches("MELK-OC21   F2") == ["\(bar) certain"])
-        #expect(matches("ELK-BLEDOM") == ["\(bar) certain"])
+        #expect(matches("ELK-BLEDOM") == ["elk-bledom certain", "\(bar) certain"], "l'ancien pilote reste proposé")
+        #expect(matches("ELK-BULB") == ["elk-bulb certain", "\(bar) certain"])
+        #expect(matches("ihoment_H6001_1A2B").first == "govee-h6001 certain")
+        #expect(matches("Govee_H6199_1A2B").first == "govee-rgbic certain")
+        #expect(matches("Govee_H6999_1A2B") == ["govee-h6001 possible", "govee-bulb possible", "govee-rgbic-100 possible"], "modèle inconnu")
+        #expect(matches("GVH5075_1A2B").isEmpty, "un thermomètre Govee n'est pas une lampe")
+        #expect(matches("LED-012345") == ["jackyled certain"])
+        #expect(matches("LEDBLE-012345") == ["led-lamp certain", "magic-blue certain"], "deux protocoles sous le même nom")
+        #expect(matches("Triones-012345") == ["triones certain"])
+        #expect(matches(nil, services: ["FE0F"]) == ["philips-hue possible"])
+        #expect(matches("NEEWER-RGB660") == ["neewer-rgb certain"])
+        #expect(matches("NEEWER-SNL660") == ["neewer-cct certain"])
         #expect(matches("BELK-1").isEmpty)
         #expect(matches("Casque", services: ["180F"]).isEmpty)
         #expect(matches(nil, services: ["FFF0"]) == ["\(bar) possible"])
@@ -177,10 +202,10 @@ struct DriverTests {
     @Test func laRecherchePorteSurNomMarqueEtMotsClés() throws {
         let library = try engine().library
         func found(_ search: String) -> [String] { library.filter { $0.answers(search) }.map(\.id) }
-        #expect(found(" ") == [strip, bar])
+        #expect(found(" ") == builtins)
         #expect(found("zengge") == [strip])
         #expect(found("geek") == [bar])
-        #expect(found("bledom") == [bar])
+        #expect(found("bledom") == ["elk-bledom"])
         #expect(found("xyz").isEmpty)
     }
     #endif

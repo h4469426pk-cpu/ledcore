@@ -17,7 +17,8 @@ final class CoreEngine {
     @ObservationIgnored private let freezeLimit: TimeInterval
     /// Noyau sans pilote, pour les effets logiciels.
     @ObservationIgnored private var base: CoreRuntime?
-    @ObservationIgnored private var active: [String: (file: DriverFile, info: DriverInfo, runtime: CoreRuntime)] = [:]
+    /// `runtime` nil : pilote intégré pas encore utilisé. Un contexte coûte 1,6 Mo, inutile pour les lampes qu'on n'a pas.
+    @ObservationIgnored private var active: [String: (file: DriverFile, info: DriverInfo, runtime: CoreRuntime?)] = [:]
     /// Versions plus sûres, pas encore essayées.
     @ObservationIgnored private var fallbacks: [String: [DriverFile]] = [:]
 
@@ -42,14 +43,25 @@ final class CoreEngine {
         fallbacks[id] = []
         for (index, file) in versions.enumerated() {
             do {
-                active[id] = try guarded(file) {
-                    let runtime = try CoreRuntime(core: store.core, driver: file, log: log)
-                    return (file, DriverInfo(file, try runtime.call("describe", [])), runtime)
+                if let features = store.features[id], file == store.builtin(id) {
+                    active[id] = (file, DriverInfo(file, features), nil)
+                } else {
+                    active[id] = try guarded(file) {
+                        let runtime = try CoreRuntime(core: store.core, driver: file, log: log)
+                        return (file, DriverInfo(file, try runtime.call("describe", [])), runtime)
+                    }
                 }
                 fallbacks[id] = Array(versions.dropFirst(index + 1))
                 return
             } catch { problems[id] = error.localizedDescription }
         }
+    }
+
+    private func runtime(_ id: String, _ file: DriverFile) throws -> CoreRuntime {
+        if let runtime = active[id]?.runtime { return runtime }
+        let runtime = try CoreRuntime(core: store.core, driver: file, log: log)
+        active[id]?.runtime = runtime
+        return runtime
     }
 
     private func refresh() {
@@ -113,9 +125,9 @@ final class CoreEngine {
             "manufacturerData": discovery.manufacturerData.map { .array($0.map { .number(Double($0)) }) } ?? .null,
         ]
         let found = drivers.compactMap { info -> (match: DriverMatch, score: Int)? in
-            guard let (file, _, runtime) = active[info.id] else { return nil }
+            guard let file = active[info.id]?.file else { return nil }
             struct Hint: Decodable { var confidence: String; var mac: String?; var productId: Int? }
-            let hint: Hint? = try? guarded(file) { try runtime.call("match", [ad]) }
+            let hint: Hint? = info.matches ? try? guarded(file) { try runtime(info.id, file).call("match", [ad]) } : nil
             let keyword = file.keywords.filter { Self.mentions($0, in: name) }.max { $0.count < $1.count }
             let service = file.serviceUUIDs.contains { uuid in discovery.serviceUUIDs.contains { $0.caseInsensitiveCompare(uuid) == .orderedSame } }
             guard hint != nil || keyword != nil || service else { return nil }
@@ -169,9 +181,9 @@ final class CoreEngine {
 
     /// Une faute du pilote charge sa version précédente, puis l'appel est refait.
     private func call<Result: Decodable>(_ id: String, _ path: String, _ arguments: [JSONValue]) throws -> Result {
-        guard let (file, _, runtime) = active[id] else { throw CoreError.invalidDriver(problems[id] ?? "« \(id) » absent de la base") }
+        guard let file = active[id]?.file else { throw CoreError.invalidDriver(problems[id] ?? "« \(id) » absent de la base") }
         do {
-            return try guarded(file) { try runtime.call(path, arguments) }
+            return try guarded(file) { try runtime(id, file).call(path, arguments) }
         } catch let error as CoreError where error.isDriverFault {
             let older = fallbacks[id] ?? []
             problems[id] = (older.isEmpty ? "Erreur : " : "Version précédente rétablie après une erreur : ") + error.localizedDescription

@@ -25,9 +25,12 @@ export function install(candidate?: Driver, formulas?: Formulas | null): void {
 }
 
 export function describe() {
-  const { commands, unverifiedCommands = [], effects = [], effectIdRange, schedules = null } = current();
+  const { commands, unverifiedCommands = [], effects = [], effectIdRange, schedules = null, match } = current();
   const ids = effects.map((effect) => effect.id);
-  return { commands, unverifiedCommands, effects, effectIdRange: effectIdRange ?? (ids.length ? [Math.min(...ids), Math.max(...ids)] : []), schedules };
+  return {
+    commands, unverifiedCommands, effects, effectIdRange: effectIdRange ?? (ids.length ? [Math.min(...ids), Math.max(...ids)] : []), schedules,
+    matches: typeof match === 'function',
+  };
 }
 
 export function encode(state: DeviceState | null, command: Command): Encoded {

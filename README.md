@@ -102,6 +102,26 @@ Le **Laboratoire** sert à comprendre une LED inconnue et à en faire un pilote,
 |---|---|---|---|
 | Magic Light (barre LED) | Magic Light | `MELK…`, `ELK-…` | Barre LED Geek Monkeys, SKU 9279696 |
 | Zengge / LEDnetWF (rubans LED) | ZENGGE | `LEDnetWF…` | Ruban RGB Gaming Geek Monkeys 5 m, SKU 9250707 |
+| ELK-BLEDOM (rubans) * | Lotus Lantern, duoCo Strip | `ELK-BLE…`, `ELK-BTC…` | ELK-BLEDOM, BLEDOB, BLEDDM |
+| ELK-BULB (ampoules et lampes) * | Lotus Lantern | `ELK-BULB…`, `ELK-LAMPL…` | ELK-BULB, ELK-LAMPL |
+| LED LAMP (rubans) * | LED LAMP | `LEDBLE…` | Contrôleurs LEDBLE |
+| JACKYLED (ruban USB) * | LEDBLE | `LED-…`, `JACKYLED…` | Contrôleur USB JACKYLED |
+| Triones * | Triones, HappyLighting | `Triones…`, `Dream~…`, `QHM-…` | Ampoules et rubans Triones |
+| Magic Blue (ampoules) * | Magic Blue | `LEDBlue…`, `LEDBLE…` | Magic Blue, LEDBlue |
+| BJ_LED (rubans) * | MohuanLED | `BJ_LED…` | Rubans USB MohuanLED |
+| SP110E (rubans adressables) * | LED Hue | `SP110E…` | Contrôleur SP110E |
+| Govee classique * | Govee Home | `…H6001…` | H6001, H6113, H6127 |
+| Govee ampoules et lampes * | Govee Home | `…H6004…` | H6004, H6005, H6052, H6058, H613B, H613D |
+| Govee RGBIC, une couleur à la fois * | Govee Home | `…H6199…` | H6053, H6072, H6102, H6199, H617A, H617E |
+| Philips Hue Bluetooth, sans pont * | Philips Hue | `Hue…` | Lampes Hue Bluetooth, à mettre d'abord en mode association |
+| Neewer RGB (panneaux vidéo) * | Neewer | `…RGB660…` | RGB176, 18, 190, 450, 480, 530, 650, 660, 960, P200, P280, SL70, SL80 |
+| Neewer bicolore (panneaux vidéo) * | Neewer | `…SNL660…` | SNL480 à SNL1920, NL140, SRP16, SRP18, WRP18, ZRP16 |
+| Neewer Home (néons et panneaux) * | Neewer | `NH-PD…` | Série NH-PD |
+| MiPow Playbulb, sans les effets * | Playbulb X | `PLAYBULB…` | Séries BTL2xx à BTL5xx |
+| X Rocker (fauteuils de jeu) * | X Rocker | `XROCKER…` | Fauteuils X Rocker RGB |
+| DMRRBA (lampes) * | – | `DMRRBA…` | DMRRBA-007 |
+
+\* Écrit d'après la documentation d'autres projets, pas encore essayé avec LEDCore sur un vrai appareil. Un retour, bon ou mauvais, est bienvenu. Les Govee récents (échanges chiffrés) et les Neewer « Infinity » (adresse MAC exigée, qu'iOS ne donne pas) ne sont pas pris en charge.
 
 D'autres appareils au nom semblable peuvent fonctionner, sans garantie. Pour les autres, créez un pilote dans le Laboratoire ou importez-en un.
 
@@ -304,4 +324,6 @@ LEDCore est distribué sous licence [GPL v3](LICENSE) : vous pouvez l'utiliser, 
 
 Sur Apple Watch, les pilotes sont exécutés par [QuickJS-ng](https://github.com/quickjs-ng/quickjs), sous licence [MIT](ios-app/QuickJS/QuickJS-LICENSE.txt).
 
-LEDCore est un projet indépendant, sans lien avec Geek Monkeys, Magic Light, ZENGGE ou Apple. Les marques citées appartiennent à leurs propriétaires.
+Les pilotes marqués * s'appuient sur les protocoles documentés par [govee_btled](https://github.com/chvolkmann/govee_btled), [Govee-Reverse-Engineering](https://github.com/egold555/Govee-Reverse-Engineering), [homebridge-govee](https://github.com/bwp91/homebridge-govee), [JACKYLED-BLE-RGB-LED-Strip-controller](https://github.com/kquinsland01/JACKYLED-BLE-RGB-LED-Strip-controller), [elkbledom](https://github.com/dave-code-ruiz/elkbledom), [saberlight](https://github.com/madhead/saberlight), [ha-triones](https://github.com/sysofwan/ha-triones), [magicblue](https://github.com/Betree/magicblue), [led-ble](https://github.com/Bluetooth-Devices/led-ble), [bj_led](https://github.com/8none1/bj_led), [SP110E](https://github.com/roslovets/SP110E), [HueBLE](https://github.com/flip-dots/HueBLE), [NeewerLite](https://github.com/keefo/NeewerLite), [NeewerLite-Python](https://github.com/taburineagle/NeewerLite-Python) et [Mipow-Playbulb-BTL201](https://github.com/Heckie75/Mipow-Playbulb-BTL201).
+
+LEDCore est un projet indépendant, sans lien avec Geek Monkeys, Magic Light, ZENGGE, Apple ou une autre marque citée. Les marques citées appartiennent à leurs propriétaires.

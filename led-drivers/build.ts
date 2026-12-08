@@ -4,8 +4,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { build } from 'esbuild';
-import { manifest as bar } from './src/drivers/magic-light-bar.ts';
-import { manifest as strip } from './src/drivers/zengge-lednetwf.ts';
+import { builtins } from './builtins.ts';
 
 const source = join(import.meta.dirname, 'src');
 const bundle = await build({
@@ -27,11 +26,12 @@ function readable(id: string): string {
     .replace(/\n{3,}/g, '\n\n');
 }
 
-const drivers = [strip, bar].map((manifest) => {
+const drivers = builtins.map(({ manifest }) => {
   const code = readable(manifest.id);
   // Contexte vide, comme JavaScriptCore : ni require, ni process, ni console.
-  runInContext(`${core}\nLEDCore.install((function (kit) {\n${code}\nreturn driver;\n})(LEDCore.kit)); LEDCore.check();`, createContext({}), { timeout: 2000 });
-  return { format: 1, ...manifest, code };
+  const features = runInContext(`${core}\nLEDCore.install((function (kit) {\n${code}\nreturn driver;\n})(LEDCore.kit)); LEDCore.check(); LEDCore.describe();`, createContext({}), { timeout: 2000 });
+  // `features` : l'app connaît le pilote sans exécuter son code, chargé au premier usage.
+  return { format: 1, ...manifest, code, features };
 });
 
 const output = join(import.meta.dirname, '../ios-app/Common/Resources');
