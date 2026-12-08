@@ -6,14 +6,9 @@ import { initialState, parseHex, toHex } from '../src/bytes.ts';
 import { frame, driver } from '../src/drivers/zengge-lednetwf.ts';
 import type { Command, DeviceState, ScheduleInput } from '../src/types.ts';
 
-const file = join(import.meta.dirname, '../../reference/bouvens-lednetwf-46cc/raw-packets.json');
-const captures = new Map<string, number[]>();
-for (const { name, packet } of JSON.parse(readFileSync(file, 'utf8')).steps as { name: string; packet: string }[]) {
-  if (!/^[0-9a-f:]+$/i.test(packet)) continue; // « TODO », « (see ref) »
-  const bytes = parseHex(packet);
-  // Écarte les captures tronquées : la longueur annoncée doit correspondre.
-  if (bytes.length === 8 + ((bytes[4]! << 8) | bytes[5]!)) captures.set(name, bytes);
-}
+/** Trames capturées par le projet bouvens-lednetwf (GPL v3). */
+const file = join(import.meta.dirname, 'zengge-captures.json');
+const captures = new Map(Object.entries(JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>).map(([name, packet]) => [name, parseHex(packet)]));
 
 const send = (command: Command, state: Partial<DeviceState> = {}) => driver.encode({ ...initialState(), ...state }, command);
 const hex = (command: Command, state?: Partial<DeviceState>) => send(command, state).writes.map((w) => toHex(w.bytes));
@@ -29,7 +24,7 @@ for (const [name, bytes] of captures) {
 const at = (...args: [number, number, number, number, number, number]) => new Date(...args).getTime();
 const commands: Record<string, Command> = {
   static_color_red_23: { type: 'color', r: 255, g: 0, b: 0 },
-  static_color_custom: { type: 'color', r: 255, g: 76, b: 0 }, // l'annotation (49,255,76) du fichier est décalée d'un octet
+  static_color_custom: { type: 'color', r: 255, g: 76, b: 0 }, // l'annotation d'origine (49,255,76) était décalée d'un octet
   static_color_pink: { type: 'color', r: 255, g: 0, b: 255 },
   power_on_38: { type: 'power', on: true },
   power_off_39: { type: 'power', on: false },

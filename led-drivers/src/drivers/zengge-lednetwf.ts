@@ -1,6 +1,6 @@
 /**
  * Ruban Geek Monkeys SKU 9250707 (app ZENGGE, contrôleur LEDnetWF V5).
- * Écrit d'après le format des trames documenté et capturé dans reference/bouvens-lednetwf-46cc/.
+ * Écrit d'après le format des trames documenté et capturé par le projet bouvens-lednetwf.
  * ON/OFF, couleur, luminosité, blancs et fondu 7 couleurs confirmés sur deux rubans (produit 0x33) le 2026-12-07.
  *
  *   00 SEQ 80 00 | LEN (2 octets) | LEN+1 | 0B commande / 0A lecture | PAYLOAD | somme(PAYLOAD)

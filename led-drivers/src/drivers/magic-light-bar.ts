@@ -1,6 +1,6 @@
 /**
  * Barre Geek Monkeys SKU 9279696 (app Magic Light). Trames fixes `7e … ef` de 9 octets, sans checksum.
- * Init, ON et effet viennent de reference/magiclight/test-barre.js, les autres trames des modèles MELK
+ * Init, ON et effet viennent du script d'essai d'origine, les autres trames des modèles MELK
  * d'elkbledom (MIT). Confirmées sur la barre (MELK-OC21) le 2026-12-07 : ON, OFF, couleur, luminosité, blancs, effet, vitesse.
  * La commande de blanc des autres MELK (`7e 06 05 02 …`) n'y donne pas de blanc : il est mélangé en RGB.
  * Horaires (`7e 00 82 …`) : elkbledom (MIT), un allumage et une extinction, sans relecture possible. Pas encore confirmés ici.
