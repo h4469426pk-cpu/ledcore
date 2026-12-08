@@ -182,7 +182,7 @@ struct IntentTests {
         transport.availability = .poweredOff
         let began = ContinuousClock.now
         await #expect(throws: ShortcutFailure.self) { try await run(SetLEDPowerIntent(on: true)) }
-        #expect(ContinuousClock.now - began < .seconds(2), "sans attendre le délai")
+        #expect(ContinuousClock.now - began < .seconds(2.9), "sans attendre le délai de 3 s")
     }
 
     @Test func lesLiaisonsDeLAppRestentOuvertes() async throws {

@@ -3,7 +3,7 @@ import type { Driver, Manifest } from './src/types.ts';
 
 const IDS = [
   'zengge-lednetwf', 'magic-light-bar', 'elk-bledom', 'elk-bulb', 'led-lamp', 'jackyled',
-  'triones', 'magic-blue', 'bj-led', 'sp110e', 'govee-h6001', 'govee-bulb',
+  'triones', 'magic-blue', 'dream', 'bj-led', 'l7161', 'sp110e', 'govee-h6001', 'govee-strip', 'govee-bulb',
   'govee-h6005', 'govee-rgbic', 'govee-rgbic-100', 'philips-hue', 'neewer-rgb', 'neewer-cct',
   'neewer-home', 'playbulb', 'x-rocker', 'dmrrba',
 ];

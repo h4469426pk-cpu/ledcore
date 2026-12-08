@@ -12,7 +12,7 @@ export const manifest: Manifest = {
   author: 'LEDCore',
   version: '1.0',
   icon: 'lightbulb.fill',
-  keywords: ['Triones', 'Dream~', 'QHM-'],
+  keywords: ['Triones', 'QHM-'],
   serviceUUIDs: [],
   ble: { service: 'FFD5', write: 'FFD9', notify: 'FFD4', writeMode: 'auto', intervalMs: 40 },
 };

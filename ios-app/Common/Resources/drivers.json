@@ -757,7 +757,6 @@
     "icon": "lightbulb.fill",
     "keywords": [
       "Triones",
-      "Dream~",
       "QHM-"
     ],
     "serviceUUIDs": [],
@@ -1008,6 +1007,59 @@
   },
   {
     "format": 1,
+    "id": "dream",
+    "name": "Dream (Rubans adressables)",
+    "brand": "Dream",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "Dream~",
+      "Dream-"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "FFD5",
+      "write": "FFD9",
+      "notify": "FFD4",
+      "writeMode": "auto",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Contrôleurs Dream pour rubans adressables. Couleurs du protocole Triones, effets à part.\n * Écrit d'après le projet Bluetooth-Devices/led-ble (Apache 2.0). Pas encore essayé ici sur un vrai appareil.\n * led-ble cherche le canal d'écriture parmi plusieurs : celui de Triones est supposé ici.\n */\nconst { byte, scale, simple } = kit;\n\nconst driver = simple({\n  power: (on) => [0xcc, on ? 0x23 : 0x24, 0x33],\n  color: (rgb, level) => {\n    const { r, g, b } = scale(rgb, level);\n    return [0x56, r, g, b, 0x00, 0xf0, 0xaa];\n  },\n  effect: (id, speed, level) => [[0x9e, 0x00, id, byte((speed * 255) / 100), byte((level * 255) / 100), 0x00, 0xe9]],\n  // Les 255 effets n'ont pas de nom connu.\n  effects: [{ id: 0, name: 'Effet 1' }],\n  effectIdRange: [0, 254],\n  query: [0xef, 0x01, 0x77],\n  // `66 ?? 23|24 … 99` : seul l'allumage est repris, la couleur reçue est déjà atténuée.\n  decode: (state, bytes) =>\n    bytes.length === 12 && bytes[0] === 0x66 && bytes[11] === 0x99 && (bytes[2] === 0x23 || bytes[2] === 0x24)\n      ? { ...state, power: bytes[2] === 0x23 }\n      : null,\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "query",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 0,
+          "name": "Effet 1"
+        }
+      ],
+      "effectIdRange": [
+        0,
+        254
+      ],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
     "id": "bj-led",
     "name": "BJ_LED / MohuanLED (Rubans LED)",
     "brand": "MohuanLED",
@@ -1143,6 +1195,47 @@
   },
   {
     "format": 1,
+    "id": "l7161",
+    "name": "L7161 / Hi Lighting (Rubans LED)",
+    "brand": "Hi Lighting",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "L7161"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "6E400001-B5A3-F393-E0A9-E50E24DCCA9E",
+      "write": "6E400002-B5A3-F393-E0A9-E50E24DCCA9E",
+      "notify": "",
+      "writeMode": "withResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Contrôleur de ruban L7161 (app Hi Lighting). Trames `55`, longueur variable, sans checksum.\n * Écrit d'après jukkas/L7161-rgb-led-strip-ble-controller. Pas encore essayé ici sur un vrai appareil.\n * Ses scènes et sa commande de luminosité ne sont pas connues : la luminosité est appliquée à la couleur.\n */\nconst { scale, simple } = kit;\n\nconst driver = simple({\n  power: (on) => [0x55, 0x01, 0x02, on ? 1 : 0],\n  color: (rgb, level) => {\n    const { r, g, b } = scale(rgb, level);\n    return [0x55, 0x07, 0x01, r, g, b];\n  },\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness"
+      ],
+      "effects": [],
+      "effectIdRange": [],
+      "schedules": null,
+      "matches": false
+    }
+  },
+  {
+    "format": 1,
     "id": "sp110e",
     "name": "SP110E (Rubans adressables)",
     "brand": "SP110E",
@@ -1195,15 +1288,13 @@
   {
     "format": 1,
     "id": "govee-h6001",
-    "name": "Govee classique (H6001, H6127…)",
+    "name": "Govee H6001 (Ampoule LED)",
     "brand": "Govee / Minger",
     "author": "LEDCore",
     "version": "1.0",
     "icon": "lightbulb.fill",
     "keywords": [
-      "H6001",
-      "H6113",
-      "H6127"
+      "H6001"
     ],
     "serviceUUIDs": [],
     "ble": {
@@ -1213,7 +1304,7 @@
       "writeMode": "withoutResponse",
       "intervalMs": 40
     },
-    "code": "/**\n * Premiers Govee, commande de couleur `02` : ampoule H6001 (aussi vendue par Minger), rubans H6113 et H6127.\n * Écrit d'après les captures de chvolkmann/govee_btled et d'egold555/Govee-Reverse-Engineering. Pas encore essayé ici sur un vrai appareil.\n *\n * 33 | commande | données, complétées par des zéros jusqu'à 19 octets | XOR des 19 octets\n */\nconst { byte, clamp, parseHex, simple } = kit;\n\n/** Complétée par des zéros jusqu'à 19 octets, puis XOR. */\nfunction frame(...data) {\n  const body = [0x33, ...data, ...Array (18 - data.length).fill(0)];\n  return [...body, body.reduce((acc, b) => acc ^ b, 0)];\n}\n\n/** Les LED blanches n'acceptent que les teintes de l'app Govee : une tous les 100 K depuis 2000 K. */\nconst WHITES = parseHex(`\n  ff8912 ff8e21 ff932c ff9836 ff9d3f ffa148 ffa54f ffa957 ffad5e ffb165 ffb46b ffb872 ffbb78\n  ffbe7e ffc184 ffc489 ffc78f ffc994 ffcc99 ffce9f ffd1a3 ffd3a8 ffd5ad ffd7b1 ffd9b6 ffdbba\n  ffddbe ffdfc2 ffe1c6 ffe3ca ffe4ce ffe6d2 ffe8d5 ffe9d9 ffebdc ffece0 ffeee3 ffefe6 fff0e9\n  fff2ec fff3ef fff4f2 fff5f5 fff6f8 fff8fb fff9fd fef9ff fcf7ff f9f6ff f7f5ff f5f3ff`);\nfunction shade(kelvin) {\n  const start = clamp((kelvin - 2000) / 100, 0, WHITES.length / 3 - 1) * 3;\n  return WHITES.slice(start, start + 3);\n}\n\n// Mode manuel (02), couleur, LED blanches oui ou non, teinte de blanc.\nconst driver = simple({\n  power: (on) => frame(0x01, on ? 1 : 0),\n  color: ({ r, g, b }) => frame(0x05, 0x02, r, g, b, 0x00, ...shade(2000)),\n  brightness: (level) => frame(0x04, byte((level * 255) / 100)),\n  white: (kelvin) => frame(0x05, 0x02, 0xff, 0xff, 0xff, 0x01, ...shade(kelvin)),\n  // Modèle inconnu : à essayer, sans certitude.\n  match: (ad) => (/^(govee|ihoment|minger)_h[67]/i.test(ad.name ?? '') ? { confidence: 'possible', mac: null, productId: null } : null),\n});\n",
+    "code": "/**\n * Ampoule Govee H6001, aussi vendue par Minger. Les rubans de même génération ont leur pilote (govee-strip).\n * Écrit d'après les captures de chvolkmann/govee_btled et d'egold555/Govee-Reverse-Engineering. Pas encore essayé ici sur un vrai appareil.\n *\n * 33 | commande | données, complétées par des zéros jusqu'à 19 octets | XOR des 19 octets\n */\nconst { byte, clamp, parseHex, simple } = kit;\n\n/** Complétée par des zéros jusqu'à 19 octets, puis XOR. */\nfunction frame(...data) {\n  const body = [0x33, ...data, ...Array (18 - data.length).fill(0)];\n  return [...body, body.reduce((acc, b) => acc ^ b, 0)];\n}\n\n/** Les LED blanches n'acceptent que les teintes de l'app Govee : une tous les 100 K depuis 2000 K. */\nconst WHITES = parseHex(`\n  ff8912 ff8e21 ff932c ff9836 ff9d3f ffa148 ffa54f ffa957 ffad5e ffb165 ffb46b ffb872 ffbb78\n  ffbe7e ffc184 ffc489 ffc78f ffc994 ffcc99 ffce9f ffd1a3 ffd3a8 ffd5ad ffd7b1 ffd9b6 ffdbba\n  ffddbe ffdfc2 ffe1c6 ffe3ca ffe4ce ffe6d2 ffe8d5 ffe9d9 ffebdc ffece0 ffeee3 ffefe6 fff0e9\n  fff2ec fff3ef fff4f2 fff5f5 fff6f8 fff8fb fff9fd fef9ff fcf7ff f9f6ff f7f5ff f5f3ff`);\nfunction shade(kelvin) {\n  const start = clamp((kelvin - 2000) / 100, 0, WHITES.length / 3 - 1) * 3;\n  return WHITES.slice(start, start + 3);\n}\n\n// Mode manuel (02), couleur, LED blanches oui ou non, teinte de blanc.\nconst driver = simple({\n  power: (on) => frame(0x01, on ? 1 : 0),\n  color: ({ r, g, b }) => frame(0x05, 0x02, r, g, b, 0x00, ...shade(2000)),\n  brightness: (level) => frame(0x04, byte((level * 255) / 100)),\n  white: (kelvin) => frame(0x05, 0x02, 0xff, 0xff, 0xff, 0x01, ...shade(kelvin)),\n  // Modèle inconnu : à essayer, sans certitude.\n  match: (ad) => (/^(govee|ihoment|minger)_h[67]/i.test(ad.name ?? '') ? { confidence: 'possible', mac: null, productId: null } : null),\n});\n",
     "features": {
       "commands": [
         "connect",
@@ -1233,6 +1324,103 @@
       "effectIdRange": [],
       "schedules": null,
       "matches": true
+    }
+  },
+  {
+    "format": 1,
+    "id": "govee-strip",
+    "name": "Govee Rubans (H6127, H6159…)",
+    "brand": "Govee",
+    "author": "LEDCore",
+    "version": "1.0",
+    "icon": "light.strip.2.fill",
+    "keywords": [
+      "H6113",
+      "H6127",
+      "H6159"
+    ],
+    "serviceUUIDs": [],
+    "ble": {
+      "service": "00010203-0405-0607-0809-0A0B0C0D1910",
+      "write": "00010203-0405-0607-0809-0A0B0C0D2B11",
+      "notify": "",
+      "writeMode": "withoutResponse",
+      "intervalMs": 40
+    },
+    "code": "/**\n * Rubans Govee à commande de couleur `02` et à scènes : H6113, H6127, H6159.\n * Écrit d'après BeauJBurroughs/Govee-H6127-Reverse-Engineering, jurassic-marc/govee-h6159-light-strip-reverse-engineer\n * et egold555/Govee-Reverse-Engineering. Pas encore essayé ici sur un vrai appareil. Les scènes ont été relevées sur le H6127.\n *\n * 33 | commande | données, complétées par des zéros jusqu'à 19 octets | XOR des 19 octets\n */\nconst { clamp, simple } = kit;\n\n/** Complétée par des zéros jusqu'à 19 octets, puis XOR. */\nfunction frame(...data) {\n  const body = [0x33, ...data, ...Array (18 - data.length).fill(0)];\n  return [...body, body.reduce((acc, b) => acc ^ b, 0)];\n}\n\nconst driver = simple({\n  power: (on) => frame(0x01, on ? 1 : 0),\n  color: ({ r, g, b }) => frame(0x05, 0x02, r, g, b),\n  // 0x14 = 1 %, 0xfe = 100 %. En dessous, le ruban s'éteint.\n  brightness: (level) => frame(0x04, clamp(0x14 + ((level - 1) / 99) * (0xfe - 0x14), 0x14, 0xfe)),\n  // Pas de vitesse.\n  effect: (id) => [frame(0x05, 0x04, id)],\n  effects: [\n    { id: 0x00, name: 'Lever de soleil' }, { id: 0x01, name: 'Coucher de soleil' }, { id: 0x04, name: 'Film' },\n    { id: 0x05, name: 'Rendez-vous' }, { id: 0x07, name: 'Romantique' }, { id: 0x08, name: 'Scintillement' },\n    { id: 0x09, name: 'Bougie' }, { id: 0x0a, name: 'Respiration' }, { id: 0x0f, name: 'Flocons' },\n    { id: 0x10, name: 'Énergique' }, { id: 0x14, name: 'Croisement' }, { id: 0x15, name: 'Arc-en-ciel' },\n  ],\n});\n",
+    "features": {
+      "commands": [
+        "connect",
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect",
+        "raw"
+      ],
+      "unverifiedCommands": [
+        "power",
+        "color",
+        "white",
+        "brightness",
+        "effect"
+      ],
+      "effects": [
+        {
+          "id": 0,
+          "name": "Lever de soleil"
+        },
+        {
+          "id": 1,
+          "name": "Coucher de soleil"
+        },
+        {
+          "id": 4,
+          "name": "Film"
+        },
+        {
+          "id": 5,
+          "name": "Rendez-vous"
+        },
+        {
+          "id": 7,
+          "name": "Romantique"
+        },
+        {
+          "id": 8,
+          "name": "Scintillement"
+        },
+        {
+          "id": 9,
+          "name": "Bougie"
+        },
+        {
+          "id": 10,
+          "name": "Respiration"
+        },
+        {
+          "id": 15,
+          "name": "Flocons"
+        },
+        {
+          "id": 16,
+          "name": "Énergique"
+        },
+        {
+          "id": 20,
+          "name": "Croisement"
+        },
+        {
+          "id": 21,
+          "name": "Arc-en-ciel"
+        }
+      ],
+      "effectIdRange": [
+        0,
+        21
+      ],
+      "schedules": null,
+      "matches": false
     }
   },
   {

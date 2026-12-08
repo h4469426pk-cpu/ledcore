@@ -1,5 +1,5 @@
 /**
- * Premiers Govee, commande de couleur `02` : ampoule H6001 (aussi vendue par Minger), rubans H6113 et H6127.
+ * Ampoule Govee H6001, aussi vendue par Minger. Les rubans de même génération ont leur pilote (govee-strip).
  * Écrit d'après les captures de chvolkmann/govee_btled et d'egold555/Govee-Reverse-Engineering. Pas encore essayé ici sur un vrai appareil.
  *
  *   33 | commande | données, complétées par des zéros jusqu'à 19 octets | XOR des 19 octets
@@ -9,12 +9,12 @@ import type { Driver, Manifest } from '../types.ts';
 
 export const manifest: Manifest = {
   id: 'govee-h6001',
-  name: 'Govee classique (H6001, H6127…)',
+  name: 'Govee H6001 (Ampoule LED)',
   brand: 'Govee / Minger',
   author: 'LEDCore',
   version: '1.0',
   icon: 'lightbulb.fill',
-  keywords: ['H6001', 'H6113', 'H6127'],
+  keywords: ['H6001'],
   serviceUUIDs: [],
   ble: { service: '00010203-0405-0607-0809-0A0B0C0D1910', write: '00010203-0405-0607-0809-0A0B0C0D2B11', notify: '', writeMode: 'withoutResponse', intervalMs: 40 },
 };
