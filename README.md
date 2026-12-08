@@ -194,7 +194,7 @@ Pour avoir l'app sur la montre, préférez donc Xcode :
 | Widget | Oui, avec un bouton marche/arrêt dans la pile intelligente |
 | Complication | Oui, elle ouvre l'app |
 | Siri | Oui, par exemple « Allume les LED avec LEDCore » |
-| Ajouter une LED, créer un groupe, régler les horaires, modifier un pilote | Non, sur l'iPhone seulement |
+| Ajouter une LED, créer un groupe, modifier un pilote | Non, sur l'iPhone seulement |
 
 ### Avec ou sans iPhone
 
