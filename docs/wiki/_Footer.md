@@ -1,0 +1,1 @@
+[Code source](https://github.com/h4469426pk-cpu/ledcore) · [Téléchargements](https://github.com/h4469426pk-cpu/ledcore/releases) · Licence GPL v3 · Projet indépendant, sans lien avec les marques citées.

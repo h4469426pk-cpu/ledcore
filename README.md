@@ -1,8 +1,8 @@
 # LEDCore
 
-**Pilotez vos barres et rubans LED Bluetooth depuis l'iPhone, sans compte, sans serveur et sans Internet.**
+**Pilotez vos rubans, barres, ampoules et panneaux LED Bluetooth depuis l'iPhone, sans compte, sans serveur et sans Internet.**
 
-LEDCore remplace les applications fournies avec les éclairages LED bon marché. Une seule app commande des marques différentes, et vous pouvez lui apprendre à parler à de nouveaux appareils directement depuis l'iPhone.
+LEDCore remplace les applications fournies avec les éclairages LED bon marché. Une seule app commande des marques différentes grâce à ses **25 pilotes intégrés** ([matériel pris en charge](#matériel-pris-en-charge)), et vous pouvez lui apprendre à parler à de nouveaux appareils directement depuis l'iPhone.
 
 ![iOS 26+](https://img.shields.io/badge/iOS-26%2B-black)
 ![Swift 6](https://img.shields.io/badge/Swift-6-orange)
@@ -98,6 +98,8 @@ Le **Laboratoire** sert à comprendre une LED inconnue et à en faire un pilote,
 
 ## Matériel pris en charge
 
+LEDCore contient 25 pilotes. Deux sont mis au point sur de vrais appareils, les autres (*) attendent vos retours.
+
 | Pilote intégré | App d'origine | Nom Bluetooth | Modèle de référence |
 |---|---|---|---|
 | Magic Light (barre LED) | Magic Light | `MELK…`, `ELK-…` | Barre LED Geek Monkeys, SKU 9279696 |
@@ -126,7 +128,7 @@ Le **Laboratoire** sert à comprendre une LED inconnue et à en faire un pilote,
 
 \* Écrit d'après la documentation d'autres projets, pas encore essayé avec LEDCore sur un vrai appareil. Un retour, bon ou mauvais, est bienvenu. Les Govee récents (échanges chiffrés) et les Neewer « Infinity » (adresse MAC exigée, qu'iOS ne donne pas) ne sont pas pris en charge.
 
-D'autres appareils au nom semblable peuvent fonctionner, sans garantie. Pour les autres, créez un pilote dans le Laboratoire ou importez-en un.
+Plusieurs pilotes proposés, lampe Hue, modèle Govee inconnu : voir [Appareils compatibles](../../wiki/Appareils-compatibles). D'autres appareils au nom semblable peuvent fonctionner, sans garantie. Pour les autres, créez un pilote dans le Laboratoire ou importez-en un.
 
 ## Installation
 
@@ -237,7 +239,7 @@ Pour avoir l'app sur la montre, préférez donc Xcode :
 ## Premiers pas
 
 1. Fermez l'app d'origine de vos LED : certains modèles n'acceptent qu'une connexion à la fois.
-2. Dans l'onglet **Appareils**, touchez votre LED. LEDCore propose le pilote adapté.
+2. Dans l'onglet **Appareils**, touchez votre LED. LEDCore propose le pilote adapté, puis la fait clignoter. Si rien ne clignote, essayez un autre protocole.
 3. Commandez-la dans l'onglet **Pilotage**.
 4. Pour l'écran verrouillé, activez **Réglages > Live Activity & Dynamic Island**.
 
@@ -248,7 +250,7 @@ flowchart LR
     A["App, widgets,<br>raccourcis"] --> B["Moteur LEDCore"]
     P["Pilotes<br>(JSON + JavaScript)"] --> B
     B --> C["Bluetooth LE"]
-    C --> D["Barres et rubans LED"]
+    C --> D["Rubans, barres,<br>ampoules, panneaux"]
 ```
 
 L'app ne contient **aucun protocole LED en dur**. Chaque famille d'appareils est décrite par un pilote : un fichier JSON avec l'identité de l'appareil, ses réglages Bluetooth et un peu de JavaScript qui traduit « rouge à 50 % » en octets.
@@ -294,6 +296,8 @@ xcodebuild -project ios-app/LEDCore.xcodeproj -scheme "LEDCore Watch App" \
 ## Limites connues
 
 - Les effets calculés par l'app et les scènes animées ont besoin que LEDCore soit à l'écran. Sinon, une couleur fixe les remplace.
+- La plupart des pilotes intégrés n'ont pas encore été essayés sur un vrai appareil : ils sont marqués * dans le [tableau](#matériel-pris-en-charge).
+- Les horaires ne sont gérés que par les pilotes Magic Light et Zengge.
 - Les horaires de la barre Magic Light ne peuvent pas être relus, et restent à confirmer sur l'appareil.
 - iOS arrête une Live Activity après 8 heures.
 - L'app Apple Watch a [ses propres limites](#limites-sur-la-montre).
@@ -308,6 +312,7 @@ xcodebuild -project ios-app/LEDCore.xcodeproj -scheme "LEDCore Watch App" \
 | Installer l'app et connecter une première LED | [Installation](../../wiki/Installation), [Premiers pas](../../wiki/Premiers-pas) |
 | Utiliser les couleurs, scènes, groupes et horaires | [Piloter ses LED](../../wiki/Piloter-ses-LED) |
 | Commander sans ouvrir l'app | [Widgets et raccourcis](../../wiki/Widgets-et-raccourcis) |
+| Savoir si ma LED est compatible | [Appareils compatibles](../../wiki/Appareils-compatibles) |
 | Comprendre ce qu'est un pilote | [Comprendre les pilotes](../../wiki/Comprendre-les-pilotes) |
 | **Créer un pilote sans écrire de code** | [Tutoriel : pilote sans code](../../wiki/Tutoriel-pilote-sans-code) |
 | **Créer un pilote en JavaScript** | [Tutoriel : pilote en JavaScript](../../wiki/Tutoriel-pilote-en-JavaScript), [Recettes](../../wiki/Recettes-de-pilotes) |
