@@ -49,6 +49,15 @@ struct SettingsView: View {
                         NavigationLink { LabView(model: model) } label: { Label("Laboratoire", systemImage: "testtube.2") }
                         NavigationLink { ConsoleView(model: model) } label: { Label("Console de débogage", systemImage: "waveform.path.ecg") }
                     }
+                    Section {
+                        Link(destination: URL(string: "https://github.com/h4469426pk-cpu/ledcore")!) {
+                            LabeledContent { Image(systemName: "arrow.up.right") } label: {
+                                Label("Code source sur GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                            }
+                        }
+                    } footer: {
+                        Text("LEDCore est un projet libre, sous licence GPL v3.")
+                    }
                 }
                 .themedRows()
             }

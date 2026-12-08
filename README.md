@@ -22,14 +22,15 @@ LEDCore remplace les applications fournies avec les éclairages LED bon marché.
 - [Fonctions](#fonctions)
 - [Matériel pris en charge](#matériel-pris-en-charge)
 - [Installation](#installation)
+- [Apple Watch](#apple-watch)
 - [Premiers pas](#premiers-pas)
 - [Comment ça marche](#comment-ça-marche)
 - [Développement](#développement)
 - [Limites connues](#limites-connues)
-- [Feuille de route](#feuille-de-route)
+- [Wiki](#wiki)
 - [Crédits et licence](#crédits-et-licence)
 
-Pour aller plus loin, consultez le [wiki](../../wiki).
+**Le guide complet est dans le [wiki](../../wiki)**, avec les tutoriels pour créer un pilote.
 
 ## Fonctions
 
@@ -62,17 +63,6 @@ Pour aller plus loin, consultez le [wiki](../../wiki).
     <td align="center" width="50%"><img src="docs/screenshot/raccourci.png" width="240" alt="Actions LEDCore dans l'app Raccourcis"><br><em>Raccourcis</em></td>
   </tr>
 </table>
-
-### Sur Apple Watch
-
-Avec watchOS 27 :
-
-- Allumer, éteindre, choisir une couleur, une scène ou un effet. La luminosité se règle avec la couronne.
-- **iPhone à proximité** : il exécute les ordres de la montre avec ses propres connexions.
-- **Sans iPhone** : la montre commande les LED elle-même, après une association à faire une fois pour chaque LED, avec le bouton **Sans iPhone**.
-- Widget pour la pile intelligente, complication pour le cadran, et commandes Siri.
-
-Les appareils, groupes, scènes et pilotes viennent de l'iPhone. L'app Apple Watch est récente et a surtout été essayée en simulateur.
 
 ### Personnaliser
 
@@ -141,7 +131,7 @@ L'IPA fourni n'est **pas signé** : iOS refuse de l'installer tel quel. Un outil
 - Avec un compte Apple gratuit, l'app expire après 7 jours. Renouvelez-la depuis l'outil avant cette date.
 - Si l'outil propose de retirer les extensions, gardez-les : elles contiennent les widgets et la Live Activity.
 - Les widgets peuvent rester vides : certains outils renomment l'espace partagé entre l'app et ses widgets. Pour des widgets fiables, compilez l'app.
-- L'app Apple Watch n'est pas garantie avec ces outils. Pour l'avoir, compilez l'app.
+- Vous voulez l'app Apple Watch ? Lisez d'abord [son avertissement](#installer-lapp-sur-la-montre).
 - AltStore PAL, la version européenne, n'accepte que les apps validées par Apple. Utilisez AltStore Classic.
 - Téléchargez l'IPA uniquement depuis ce dépôt.
 
@@ -167,6 +157,59 @@ L'IPA fourni n'est **pas signé** : iOS refuse de l'installer tel quel. Un outil
 4. Ouvrez `ios-app/LEDCore.xcodeproj`, choisissez votre iPhone, puis lancez le schéma `LEDCore`.
 
 Sans iPhone, l'app tourne aussi dans le simulateur, avec des LED fictives.
+
+## Apple Watch
+
+LEDCore a une app pour Apple Watch. Elle commande vos LED avec l'iPhone ou sans lui.
+
+### Compatibilité
+
+| Élément | Nécessaire |
+|---|---|
+| Montre | Apple Watch sous **watchOS 27** ou plus récent |
+| iPhone | Jumelé à la montre, avec LEDCore installé |
+| LED | Les mêmes que sur l'iPhone, avec les mêmes pilotes |
+
+L'app Apple Watch est récente : elle a surtout été essayée en simulateur.
+
+### Installer l'app sur la montre
+
+> [!WARNING]
+> Les outils de sideloading iOS (comme AltStore ou SideStore) gèrent généralement mal ou pas du tout les extensions `watchkitapp` avec un compte gratuit.
+
+Pour avoir l'app sur la montre, préférez donc Xcode :
+
+1. Suivez les étapes de [Compiler avec Xcode](#compiler-avec-xcode) et lancez le schéma `LEDCore` sur l'iPhone.
+2. Choisissez le schéma `LEDCore Watch App` et votre montre, puis lancez-le. Si la montre le demande, activez son mode développeur.
+3. Ouvrez LEDCore sur l'iPhone, puis sur la montre : vos LED, groupes, scènes, pilotes et thème y arrivent tout seuls.
+
+### Ce que fait la montre
+
+| Fonction | Sur la montre |
+|---|---|
+| Allumer, éteindre, « Tout contrôler » et groupes | Oui |
+| Luminosité | Oui, avec la couronne |
+| Couleurs, blancs, scènes et effets | Oui |
+| Mise à l'heure de l'horloge de la LED | Oui, selon le modèle |
+| Widget | Oui, avec un bouton marche/arrêt dans la pile intelligente |
+| Complication | Oui, elle ouvre l'app |
+| Siri | Oui, par exemple « Allume les LED avec LEDCore » |
+| Ajouter une LED, créer un groupe, régler les horaires, modifier un pilote | Non, sur l'iPhone seulement |
+
+### Avec ou sans iPhone
+
+- **iPhone joignable** : la montre lui envoie l'ordre, et il commande la LED. Il n'y a rien à régler.
+- **iPhone absent** : la montre commande la LED elle-même, en Bluetooth. Il faut d'abord associer chaque LED, une seule fois :
+  1. Fermez LEDCore sur l'iPhone, pour libérer la LED.
+  2. Sur la montre, touchez **Sans iPhone** en bas de la liste.
+  3. Choisissez votre LED, puis l'appareil Bluetooth qui lui correspond. Les plus proches sont en haut.
+  4. Si la bonne LED a clignoté, touchez **Oui, associer**.
+
+### Limites sur la montre
+
+- Sans iPhone, la montre garde deux connexions Bluetooth au plus : un grand groupe réagit en plusieurs fois.
+- Les effets synchronisés ont besoin que LEDCore reste ouvert, sur l'iPhone ou sur la montre selon l'appareil qui commande.
+- Le widget et Siri peuvent ne pas joindre l'iPhone quand l'app de la montre est fermée. Associer vos LED limite ce problème.
 
 ## Premiers pas
 
@@ -230,16 +273,28 @@ xcodebuild -project ios-app/LEDCore.xcodeproj -scheme "LEDCore Watch App" \
 - Les effets calculés par l'app et les scènes animées ont besoin que LEDCore soit à l'écran. Sinon, une couleur fixe les remplace.
 - Les horaires de la barre Magic Light ne peuvent pas être relus, et restent à confirmer sur l'appareil.
 - iOS arrête une Live Activity après 8 heures.
-- Sur le cadran de la montre, une complication ouvre l'app. Le bouton marche/arrêt fonctionne dans la pile intelligente.
-- Sans iPhone, la montre garde deux connexions Bluetooth au plus : un grand groupe réagit donc en plusieurs fois.
+- L'app Apple Watch a [ses propres limites](#limites-sur-la-montre).
 
-## Feuille de route
+## Wiki
 
-- [x] App autonome, sans serveur
-- [x] Laboratoire et pilotes modifiables
-- [x] Widgets, Live Activity et raccourcis
-- [x] App Apple Watch
-- [x] [Wiki Complet](https://github.com/h4469426pk-cpu/ledcore/wiki)
+> [!IMPORTANT]
+> Ce README donne seulement une vue d'ensemble. **Le mode d'emploi complet est dans le [wiki](../../wiki).** Lisez-le avant de créer ou de modifier un pilote : une trame inconnue peut changer les réglages d'une LED.
+
+| Vous voulez… | Pages du wiki |
+|---|---|
+| Installer l'app et connecter une première LED | [Installation](../../wiki/Installation), [Premiers pas](../../wiki/Premiers-pas) |
+| Utiliser les couleurs, scènes, groupes et horaires | [Piloter ses LED](../../wiki/Piloter-ses-LED) |
+| Commander sans ouvrir l'app | [Widgets et raccourcis](../../wiki/Widgets-et-raccourcis) |
+| Comprendre ce qu'est un pilote | [Comprendre les pilotes](../../wiki/Comprendre-les-pilotes) |
+| **Créer un pilote sans écrire de code** | [Tutoriel : pilote sans code](../../wiki/Tutoriel-pilote-sans-code) |
+| **Créer un pilote en JavaScript** | [Tutoriel : pilote en JavaScript](../../wiki/Tutoriel-pilote-en-JavaScript), [Recettes](../../wiki/Recettes-de-pilotes) |
+| Trouver les trames d'une LED inconnue | [Trouver un protocole](../../wiki/Trouver-un-protocole), [Laboratoire](../../wiki/Laboratoire) |
+| Corriger, importer ou partager un pilote | [Modifier un pilote](../../wiki/Modifier-un-pilote), [Partager un pilote](../../wiki/Partager-un-pilote) |
+| Consulter la référence technique | [Format du fichier pilote](../../wiki/Format-du-fichier-pilote), [API JavaScript](../../wiki/API-JavaScript) |
+| Régler un problème | [Aide et pannes](../../wiki/Aide-et-pannes), [Questions fréquentes](../../wiki/Questions-frequentes) |
+| Participer au projet | [Contribuer](../../wiki/Contribuer) |
+
+**Votre LED n'est pas reconnue ?** Essayez d'abord les pilotes intégrés, puis suivez le [tutoriel sans code](../../wiki/Tutoriel-pilote-sans-code).
 
 ## Crédits et licence
 
