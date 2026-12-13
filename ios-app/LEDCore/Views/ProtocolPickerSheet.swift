@@ -128,6 +128,7 @@ private struct PairedStep: View {
     @State private var name = ""
     @State private var icon = ""
     @State private var blinking = false
+    @State private var calibrating = false
 
     var body: some View {
         let link = model.bridge.links[device.id] ?? .disconnected
@@ -156,10 +157,12 @@ private struct PairedStep: View {
                 Button("Terminer", systemImage: "checkmark") {
                     model.devices.rename(device.id, to: name)
                     model.devices.setIcon(device.id, icon)
-                    close()
+                    // Seule, une lampe n'a personne à qui ressembler.
+                    if model.devices.devices.count > 1 { calibrating = true } else { close() }
                 }
             }
         }
+        .navigationDestination(isPresented: $calibrating) { CalibrationStep(model: model, id: device.id, close: close) }
         .onAppear {
             name = device.name
             icon = model.devices.icon(device)
@@ -171,5 +174,40 @@ private struct PairedStep: View {
         blinking = true
         await model.devices.blink(device.id)
         blinking = false
+    }
+}
+
+/// Dernière étape de l'appairage, qu'on peut remettre à plus tard : le réglage reste dans la fiche de la lampe.
+private struct CalibrationStep: View {
+    let model: AppModel
+    let id: UUID
+    let close: () -> Void
+
+    var body: some View {
+        let device = model.devices.device(id)
+        Form {
+            if let device {
+                Group {
+                    Section {
+                        Text("Si « \(device.name) » ne rend pas les mêmes couleurs que vos autres lampes, accordez-la maintenant. Vous pourrez aussi le faire plus tard depuis sa fiche.")
+                    }
+                    CalibrationSection(model: model, device: device)
+                }
+                .themedRows()
+            }
+        }
+        .themedBackground()
+        .navigationTitle("Accorder les couleurs")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden()
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                if device?.calibration == nil {
+                    Button("Plus tard") { close() }
+                } else {
+                    Button("Terminer", systemImage: "checkmark") { close() }
+                }
+            }
+        }
     }
 }
