@@ -47,6 +47,8 @@ export interface DeviceState {
   brightness: number;
   /** Couleur choisie, avant application de la luminosité. */
   rgb: RGB;
+  /** Accord des couleurs de cette lampe, 0 à 100 % par canal. Fourni par l'app à chaque commande ; absent = aucune correction. */
+  calibration?: RGB | null;
   look: Look;
   /** Apparences envoyées dont l'appareil n'a pas encore renvoyé l'écho, de la plus ancienne à la plus récente. */
   pendingEchoes?: string[];

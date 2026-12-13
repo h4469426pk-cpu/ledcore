@@ -140,6 +140,7 @@ Renvoie `null`, ou `{ confidence, mac, productId }` :
 | `kit.scale(rgb, pourcentage)` | Couleur assombrie |
 | `kit.toHsv(rgb)` * | `{ h, s, v }` : teinte de 0 à 360, saturation et intensité de 0 à 100 |
 | `kit.kelvinToRgb(kelvin)` | Blanc approché en RVB |
+| `kit.calibrate(rgb, state)` | Couleur corrigée par l'accord des couleurs réglé dans la fiche de la lampe ; à appeler juste avant de bâtir la trame |
 | `kit.KELVIN_MIN`, `kit.KELVIN_MAX` | 1800 et 7000 |
 | `kit.clockFields(now)` | `{ year, month, day, hour, minute, second, weekday }` |
 | `kit.build(blocs, valeurs)` | Octets d'une trame en blocs, checksum compris |

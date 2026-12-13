@@ -1,5 +1,5 @@
 /** Formules de trames composées dans le Laboratoire : des données, calculées ici pour l'essai comme pour le pilote. */
-import { byte, initialState, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, clamp, MAX_FRAME, parseHex, percent, scale, write } from './bytes.ts';
+import { byte, calibrate, initialState, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, clamp, MAX_FRAME, parseHex, percent, scale, write } from './bytes.ts';
 import { checksum, type ChecksumAlgorithm } from './generic-fuzzer.ts';
 import type { Command, DeviceState, Driver, RGB, Write } from './types.ts';
 
@@ -74,8 +74,9 @@ export function withFormulas(base: Driver | undefined, formulas: Formulas): Driv
           : [write(bytes, { coalesce })],
       };
     };
-    const shown = ({ look, rgb, brightness }: DeviceState) => {
-      const color = look.kind === 'white' ? kelvinToRgb(look.kelvin) : rgb;
+    const shown = (state: DeviceState) => {
+      const { look, rgb, brightness } = state;
+      const color = calibrate(look.kind === 'white' ? kelvinToRgb(look.kelvin) : rgb, state);
       return dims ? scale(color, brightness) : color;
     };
     const paint = (next: DeviceState) => send(next, setColor!, 'color', shown(next));

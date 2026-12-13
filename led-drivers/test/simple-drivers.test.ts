@@ -141,3 +141,13 @@ test('fiches : identifiants uniques, UUID comme l’app les écrit', () => {
     }
   }
 });
+
+test('l’accord des couleurs corrige la trame, pas la couleur retenue', () => {
+  const calibration = { r: 50, g: 100, b: 0 };
+  const result = run('led-lamp', color(200, 100, 50), { calibration });
+  assert.deepEqual(result.writes.map((w) => toHex(w.bytes)), ['7e ff 05 03 64 64 00 ff ef']);
+  assert.deepEqual(result.state.rgb, { r: 200, g: 100, b: 50 });
+  // Un blanc mélangé en RGB est corrigé lui aussi.
+  const [r, , b] = run('led-lamp', white(6500), { calibration }).writes[0]!.bytes.slice(4, 7);
+  assert.ok(r! <= 128 && b === 0);
+});

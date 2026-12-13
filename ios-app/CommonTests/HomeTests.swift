@@ -19,6 +19,19 @@ struct HomeTests {
         devices.add(Discovery(id: strip, name: "LEDnetWF", rssi: -40, serviceUUIDs: []), driverID: "zengge-lednetwf")
     }
 
+    // MARK: Accord des couleurs
+
+    @Test func accordDesCouleurs() async throws {
+        #expect(await eventually { devices.device(bar)?.state != nil }, "connectée")
+        devices.setCalibration(bar, RGBColor(r: 50, g: 100, b: 0))
+        let writes = try devices.send(["type": "color", "r": 200, "g": 100, "b": 50], to: bar)
+        #expect(writes.last?.bytes == [0x7e, 0x00, 0x05, 0x03, 100, 100, 0, 0x00, 0xef], "trame corrigée")
+        #expect(LightState(devices.device(bar)?.state).rgb == RGBColor(r: 200, g: 100, b: 50), "couleur affichée intacte")
+        devices.setCalibration(bar, nil)
+        #expect(devices.device(bar)?.calibration == nil)
+        #expect(try devices.send(["type": "color", "r": 200, "g": 100, "b": 50], to: bar).last?.bytes[4...6] == [200, 100, 50])
+    }
+
     // MARK: Grille
 
     @Test func dispositionConservée() {

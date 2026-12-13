@@ -36,6 +36,10 @@ export const scale = (rgb: RGB, brightness: number): RGB => ({
   b: byte((rgb.b * brightness) / 100),
 });
 
+/** Accord des couleurs réglé dans l'app pour cette lampe : chaque canal ramené à son pourcentage, juste avant la trame. */
+export const calibrate = (rgb: RGB, { calibration: gains }: DeviceState): RGB =>
+  gains ? { r: byte((rgb.r * gains.r) / 100), g: byte((rgb.g * gains.g) / 100), b: byte((rgb.b * gains.b) / 100) } : rgb;
+
 export const KELVIN_MIN = 1800;
 export const KELVIN_MAX = 7000;
 
@@ -113,7 +117,7 @@ export function simple(protocol: SimpleProtocol): Driver {
     if (look.kind === 'effect' && protocol.effect) return protocol.effect(look.id, look.speed, level, state).map((bytes, i) => send(bytes, `effect${i}`));
     if (look.kind === 'white' && protocol.white) return [send(protocol.white(look.kelvin, level, state), 'color')];
     if (!protocol.color) return [];
-    return [send(protocol.color(look.kind === 'white' ? kelvinToRgb(look.kelvin) : rgb, level, state), 'color')];
+    return [send(protocol.color(calibrate(look.kind === 'white' ? kelvinToRgb(look.kelvin) : rgb, next), level, state), 'color')];
   }
   function power(on: boolean, state: DeviceState): Write[] {
     if (protocol.power) return [send(protocol.power(on))];

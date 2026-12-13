@@ -9,7 +9,7 @@
  *
  * Horaires : table de 6 emplacements de 14 octets, relue puis réécrite en entier (investigation.md, « Alarm table »).
  */
-import { byte, clamp, clockFields, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, parseHex, percent, scale, sum8, toHex, write } from '../bytes.ts';
+import { byte, calibrate, clamp, clockFields, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, parseHex, percent, scale, sum8, toHex, write } from '../bytes.ts';
 import type { Advertisement, Command, DeviceState, Driver, Encoded, Look, Manifest, Match, RGB, Schedule, ScheduleAction, ScheduleInput } from '../types.ts';
 
 const EFFECT_NAMES = [
@@ -48,11 +48,12 @@ const speedToByte = (speed: number) => Math.round(SLOWEST - ((speed - 1) / 99) *
 const byteToSpeed = (value: number) => percent(1 + ((SLOWEST - value) / (SLOWEST - FASTEST)) * 99);
 
 /** Le protocole n'a pas de luminosité pour une couleur fixe : elle est appliquée au RGB. */
-function lookPayload({ look, rgb, brightness }: DeviceState): number[] {
+function lookPayload(state: DeviceState): number[] {
+  const { look, rgb, brightness } = state;
   switch (look.kind) {
     case 'color':
     case 'white': {
-      const c = scale(look.kind === 'white' ? kelvinToRgb(look.kelvin) : rgb, brightness);
+      const c = scale(calibrate(look.kind === 'white' ? kelvinToRgb(look.kelvin) : rgb, state), brightness);
       return [0x31, c.r, c.g, c.b, 0x00, 0x00, 0x0f];
     }
     case 'effect':

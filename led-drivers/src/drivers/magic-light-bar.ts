@@ -5,7 +5,7 @@
  * La commande de blanc des autres MELK (`7e 06 05 02 …`) n'y donne pas de blanc : il est mélangé en RGB.
  * Horaires (`7e 00 82 …`) : elkbledom (MIT), un allumage et une extinction, sans relecture possible. Pas encore confirmés ici.
  */
-import { byte, clamp, clockFields, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, parseHex, percent, write } from '../bytes.ts';
+import { byte, calibrate, clamp, clockFields, kelvinToRgb, KELVIN_MAX, KELVIN_MIN, parseHex, percent, write } from '../bytes.ts';
 import type { Command, DeviceState, Driver, Encoded, Manifest, RGB, Schedule, ScheduleInput, Write } from '../types.ts';
 
 export const manifest: Manifest = {
@@ -117,7 +117,7 @@ function encode(state: DeviceState, command: Command): Encoded {
       const rgb = { r: byte(command.r), g: byte(command.g), b: byte(command.b) };
       return {
         state: { ...state, power: true, rgb, look: { kind: 'color' } },
-        writes: [...wake(state), color(rgb)],
+        writes: [...wake(state), color(calibrate(rgb, state))],
       };
     }
     case 'brightness': {
@@ -128,7 +128,7 @@ function encode(state: DeviceState, command: Command): Encoded {
       const kelvin = clamp(command.kelvin, KELVIN_MIN, KELVIN_MAX);
       return {
         state: { ...state, power: true, look: { kind: 'white', kelvin } },
-        writes: [...wake(state), color(white(kelvin))],
+        writes: [...wake(state), color(calibrate(white(kelvin), state))],
       };
     }
     case 'effect': {

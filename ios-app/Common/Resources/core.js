@@ -39,6 +39,7 @@ var LEDCore = (() => {
     KELVIN_MIN: () => KELVIN_MIN,
     MAX_FRAME: () => MAX_FRAME,
     byte: () => byte,
+    calibrate: () => calibrate,
     clamp: () => clamp,
     clockFields: () => clockFields,
     effectList: () => effectList,
@@ -78,6 +79,7 @@ var LEDCore = (() => {
     g: byte(rgb.g * brightness / 100),
     b: byte(rgb.b * brightness / 100)
   });
+  var calibrate = (rgb, { calibration: gains }) => gains ? { r: byte(rgb.r * gains.r / 100), g: byte(rgb.g * gains.g / 100), b: byte(rgb.b * gains.b / 100) } : rgb;
   var KELVIN_MIN = 1800;
   var KELVIN_MAX = 7e3;
   function kelvinToRgb(kelvin) {
@@ -129,7 +131,7 @@ var LEDCore = (() => {
       if (look.kind === "effect" && protocol.effect) return protocol.effect(look.id, look.speed, level, state).map((bytes, i) => send(bytes, `effect${i}`));
       if (look.kind === "white" && protocol.white) return [send(protocol.white(look.kelvin, level, state), "color")];
       if (!protocol.color) return [];
-      return [send(protocol.color(look.kind === "white" ? kelvinToRgb(look.kelvin) : rgb, level, state), "color")];
+      return [send(protocol.color(calibrate(look.kind === "white" ? kelvinToRgb(look.kelvin) : rgb, next), level, state), "color")];
     }
     function power(on, state) {
       if (protocol.power) return [send(protocol.power(on))];
@@ -348,8 +350,9 @@ var LEDCore = (() => {
           writes: wake ? [...wake.writes, write(build(tokens, { ...rgb, brightness: next.brightness, speed: look.speed, effect: look.id, seq: wake.state.seq }), { coalesce })] : [write(bytes, { coalesce })]
         };
       };
-      const shown = ({ look, rgb, brightness }) => {
-        const color = look.kind === "white" ? kelvinToRgb(look.kelvin) : rgb;
+      const shown = (state2) => {
+        const { look, rgb, brightness } = state2;
+        const color = calibrate(look.kind === "white" ? kelvinToRgb(look.kelvin) : rgb, state2);
         return dims ? scale(color, brightness) : color;
       };
       const paint = (next) => send(next, setColor, "color", shown(next));

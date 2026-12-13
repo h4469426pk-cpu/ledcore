@@ -12,6 +12,8 @@ nonisolated struct SavedDevice: Codable, Equatable, Identifiable, Sendable {
     var mac: String?
     /// État tenu par le pilote JS.
     var state: JSONValue?
+    /// Accord des couleurs avec les autres lampes : 0 à 100 % par canal. nil = aucune correction.
+    var calibration: RGBColor?
 }
 
 /// Relie les appareils enregistrés, le cœur JS (quoi envoyer) et le Bluetooth (comment l'envoyer).
@@ -109,6 +111,18 @@ final class DeviceController {
         save()
     }
 
+    /// Repeint aussitôt une couleur ou un blanc fixe, pour juger à l'œil à côté des autres lampes.
+    func setCalibration(_ id: UUID, _ gains: RGBColor?) {
+        guard let index = devices.firstIndex(where: { $0.id == id }), devices[index].calibration != gains else { return }
+        devices[index].calibration = gains
+        scheduleSave()
+        let light = LightState(devices[index].state)
+        switch light.look {
+        case .color, .white: if light.power == true, let look = light.commands.last { _ = try? send(look, to: id) }
+        case .effect, .candle: break
+        }
+    }
+
     func icon(_ device: SavedDevice) -> String { device.icon ?? driver(device.driverID)?.icon ?? "lightbulb.led.fill" }
 
     /// Connecté : signal mesuré sur la liaison, car l'appareil ne s'annonce plus. Sinon, sa dernière annonce.
@@ -138,7 +152,7 @@ final class DeviceController {
             throw BLEBridge.Failure(message: "Appareil inconnu")
         }
         do {
-            let result = try engine.encode(driver: devices[index].driverID, state: devices[index].state, command: command)
+            let result = try engine.encode(driver: devices[index].driverID, state: calibrated(devices[index]), command: command)
             // D'abord la file : si l'appareil est absent, l'état affiché ne doit pas changer.
             try bridge.enqueue(result.writes, to: id)
             devices[index].state = result.state
@@ -150,6 +164,13 @@ final class DeviceController {
             log.add(.error, device: id, error.localizedDescription)
             throw error
         }
+    }
+
+    /// L'accord voyage dans l'état, refourni à chaque commande : le pilote applique toujours le réglage du moment.
+    private func calibrated(_ device: SavedDevice) -> JSONValue? {
+        guard let state = device.state, device.calibration != nil || state["calibration"] != nil else { return device.state }
+        let gains: JSONValue = device.calibration.map { ["r": .number($0.r), "g": .number($0.g), "b": .number($0.b)] } ?? .null
+        return state.setting("calibration", gains)
     }
 
     private func receive(_ bytes: [UInt8], from id: UUID) {
