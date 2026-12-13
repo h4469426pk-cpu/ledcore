@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>LEDCore utilise la caméra pour reprendre la couleur d'un objet et pour étalonner vos lampes. Les images ne quittent pas l'iPhone.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>LEDCore utilise le Bluetooth pour trouver et piloter vos barres et rubans LED.</string>
 	<key>NSSupportsLiveActivities</key>

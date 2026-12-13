@@ -10,6 +10,7 @@ struct ColorPanel: View {
     @State private var mode = Mode.wheel
     /// Gardée ici : repasser par RGB perdrait la teinte d'un gris et la saturation du noir.
     @State private var hsv = HSVColor(h: 0, s: 1, v: 1)
+    @State private var picking = false
 
     private static let swatches = [
         RGBColor(r: 255, g: 0, b: 0), RGBColor(r: 255, g: 110, b: 0), RGBColor(r: 255, g: 220, b: 0), RGBColor(r: 0, g: 255, b: 0),
@@ -36,6 +37,8 @@ struct ColorPanel: View {
                 RoundedRectangle(cornerRadius: 8).fill(hsv.rgb.color).frame(width: 44, height: 28).accessibilityHidden(true)
                 Text(hsv.rgb.hex).monospaced().textSelection(.enabled).accessibilityLabel("Couleur \(hsv.rgb.hex)")
                 Spacer()
+                Button("Couleur d'un objet", systemImage: "camera.viewfinder") { picking = true }
+                    .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
                 let saved = lighting.favorites.contains(hsv.rgb)
                 Button(saved ? "Retirer des favoris" : "Ajouter aux favoris", systemImage: saved ? "star.fill" : "star") { lighting.toggleFavorite(hsv.rgb) }
                     .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
@@ -44,6 +47,13 @@ struct ColorPanel: View {
             if !lighting.favorites.isEmpty { ScrollView(.horizontal) { swatches(lighting.favorites) }.scrollIndicators(.hidden) }
         }
         .card()
+        .sheet(isPresented: $picking) {
+            CameraColorPicker(title: "Couleur d'un objet", steps: ["Visez l'objet avec le cercle, sous un bon éclairage."]) { colors in
+                let color = colors[0].vivid
+                hsv = HSVColor(color)
+                lighting.send(color)
+            }
+        }
         .onChange(of: lighting.leader.rgb, initial: true) { _, rgb in
             if rgb != hsv.rgb { hsv = HSVColor(rgb) }
         }

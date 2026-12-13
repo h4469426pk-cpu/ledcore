@@ -41,6 +41,17 @@ struct HomeTests {
         #expect(try JSONDecoder().decode(ColorCalibration.self, from: saved) == old)
     }
 
+    @Test func étalonnageParLaCaméra() {
+        // Lampe plus bleue que la référence : le bleu baisse, le canal le plus fort reste à 100 %.
+        let white = ColorCalibration.neutral.matching(.white, target: RGBColor(r: 250, g: 240, b: 200), measured: RGBColor(r: 200, g: 220, b: 250))
+        #expect(white.white == RGBColor(r: 100, g: 87, b: 64) && white.red == ColorCalibration.neutral.red)
+        // Rouge qui manque de bleu : un canal éteint ne peut qu'être ajouté.
+        let red = ColorCalibration.neutral.matching(.red, target: RGBColor(r: 255, g: 0, b: 51), measured: RGBColor(r: 255, g: 51, b: 0))
+        #expect(red.red == RGBColor(r: 100, g: 0, b: 20))
+        // Même teinte, autre exposition : rien ne change.
+        #expect(ColorCalibration.neutral.matching(.white, target: .white, measured: RGBColor(r: 120, g: 120, b: 120)) == .neutral)
+    }
+
     // MARK: Grille
 
     @Test func dispositionConservée() {

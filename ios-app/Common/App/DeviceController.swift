@@ -45,6 +45,24 @@ nonisolated struct ColorCalibration: Codable, Equatable, Sendable {
         blue = try c.decodeIfPresent(RGBColor.self, forKey: .blue) ?? Self.neutral.blue
     }
 
+    /// Rapproche le réglage `reference` de la teinte mesurée par la caméra : `target` sur une lampe de référence,
+    /// `measured` sur celle-ci, même couleur d'essai. La teinte seulement : l'exposition de la caméra varie.
+    func matching(_ reference: Reference, target: RGBColor, measured: RGBColor) -> ColorCalibration {
+        let shares = { (c: RGBColor) -> [Double] in
+            let top = max(c.r, c.g, c.b, 1)
+            return [c.r / top, c.g / top, c.b / top]
+        }
+        let want = shares(target), seen = shares(measured), now = self[keyPath: reference.key]
+        // Un canal allumé est dosé ; un canal éteint ne peut qu'être ajouté.
+        var next = zip([now.r, now.g, now.b], zip(want, seen)).map { value, pair in
+            value > 0 ? value * pair.0 / max(pair.1, 0.05) : max(0, (pair.0 - pair.1) * 100)
+        }
+        if let top = next.max(), top > 100 { next = next.map { $0 * 100 / top } }
+        var copy = self
+        copy[keyPath: reference.key] = RGBColor(r: next[0], g: next[1], b: next[2]).rounded
+        return copy
+    }
+
     var json: JSONValue {
         let channel = { (c: RGBColor) -> JSONValue in ["r": .number(c.r), "g": .number(c.g), "b": .number(c.b)] }
         return ["white": channel(white), "red": channel(red), "green": channel(green), "blue": channel(blue)]

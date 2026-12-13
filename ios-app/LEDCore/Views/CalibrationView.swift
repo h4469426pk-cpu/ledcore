@@ -9,6 +9,7 @@ struct CalibrationView: View {
     var intro: String?
     @State private var reference = Reference.white
     @State private var compare = true
+    @State private var measuring = false
     /// Ce qu'affichaient les lampes avant les essais, rendu en quittant l'écran.
     @State private var before: [UUID: JSONValue?] = [:]
     var theme = ThemeManager()
@@ -31,6 +32,18 @@ struct CalibrationView: View {
         .onChange(of: reference) { show(Self.color($1)) }
         .onChange(of: compare) { show(Self.color(reference)) }
         .onDisappear(perform: restore)
+        .sheet(isPresented: $measuring) {
+            let name = model.devices.device(id)?.name ?? "cette lampe"
+            let reference = reference
+            CameraColorPicker(title: "Étalonner avec la caméra", steps: [
+                "Visez la lumière d'une autre lampe, de préférence sur un mur blanc ou une feuille : c'est la référence.",
+                "Visez de la même façon la lumière de « \(name) ».",
+            ]) { measures in
+                guard let device = model.devices.device(id) else { return }
+                let next = (device.calibration ?? .neutral).matching(reference, target: measures[0], measured: measures[1])
+                save(next, id)
+            }
+        }
     }
 
     @ViewBuilder private func sections(_ device: SavedDevice) -> some View {
@@ -46,6 +59,11 @@ struct CalibrationView: View {
             Text(compare ? "Comparez « \(device.name) » aux autres lampes, qui affichent la même couleur." : "Seule « \(device.name) » affiche la couleur d'essai.")
         }
         Section {
+            Button("Régler avec la caméra", systemImage: "camera.viewfinder") {
+                compare = true
+                measuring = true
+            }
+            .disabled(model.devices.devices.count < 2)
             channel("Rouge", \.r, .red, calibration, device.id)
             channel("Vert", \.g, .green, calibration, device.id)
             channel("Bleu", \.b, .blue, calibration, device.id)
@@ -58,7 +76,7 @@ struct CalibrationView: View {
         } header: {
             Text("Réglage du \(reference.rawValue.lowercased())")
         } footer: {
-            Text(Self.tip(reference))
+            Text(Self.tip(reference) + " La caméra fait une première correction de teinte, à refaire au besoin ; la luminosité se règle à l'œil.")
         }
         Section {
             HStack {
