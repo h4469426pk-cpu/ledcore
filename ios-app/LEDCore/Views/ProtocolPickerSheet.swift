@@ -177,37 +177,23 @@ private struct PairedStep: View {
     }
 }
 
-/// Dernière étape de l'appairage, qu'on peut remettre à plus tard : le réglage reste dans la fiche de la lampe.
+/// Dernière étape de l'appairage, qu'on peut remettre à plus tard : l'étalonnage reste dans la fiche de la lampe.
 private struct CalibrationStep: View {
     let model: AppModel
     let id: UUID
     let close: () -> Void
 
     var body: some View {
-        let device = model.devices.device(id)
-        Form {
-            if let device {
-                Group {
-                    Section {
-                        Text("Si « \(device.name) » ne rend pas les mêmes couleurs que vos autres lampes, accordez-la maintenant. Vous pourrez aussi le faire plus tard depuis sa fiche.")
+        CalibrationView(model: model, id: id, intro: "Si cette lampe ne rend pas les mêmes couleurs que vos autres lampes, étalonnez-la maintenant. Vous pourrez aussi le faire plus tard depuis sa fiche.")
+            .navigationBarBackButtonHidden()
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    if model.devices.device(id)?.calibration == nil {
+                        Button("Plus tard") { close() }
+                    } else {
+                        Button("Terminer", systemImage: "checkmark") { close() }
                     }
-                    CalibrationSection(model: model, device: device)
-                }
-                .themedRows()
-            }
-        }
-        .themedBackground()
-        .navigationTitle("Accorder les couleurs")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden()
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                if device?.calibration == nil {
-                    Button("Plus tard") { close() }
-                } else {
-                    Button("Terminer", systemImage: "checkmark") { close() }
                 }
             }
-        }
     }
 }

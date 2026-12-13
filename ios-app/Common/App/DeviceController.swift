@@ -12,8 +12,43 @@ nonisolated struct SavedDevice: Codable, Equatable, Identifiable, Sendable {
     var mac: String?
     /// État tenu par le pilote JS.
     var state: JSONValue?
-    /// Accord des couleurs avec les autres lampes : 0 à 100 % par canal. nil = aucune correction.
-    var calibration: RGBColor?
+    /// Étalonnage des couleurs, pour rendre comme les autres lampes. nil = aucune correction.
+    var calibration: ColorCalibration?
+}
+
+/// Pourcentages par canal : `white` dose chaque canal, `red`, `green` et `blue` disent ce qu'allume chaque primaire.
+nonisolated struct ColorCalibration: Codable, Equatable, Sendable {
+    enum Reference: String, CaseIterable, Identifiable {
+        case white = "Blanc", red = "Rouge", green = "Vert", blue = "Bleu"
+        var id: Self { self }
+        var key: WritableKeyPath<ColorCalibration, RGBColor> {
+            switch self { case .white: \.white; case .red: \.red; case .green: \.green; case .blue: \.blue }
+        }
+    }
+
+    var white = RGBColor(r: 100, g: 100, b: 100)
+    var red = RGBColor(r: 100, g: 0, b: 0)
+    var green = RGBColor(r: 0, g: 100, b: 0)
+    var blue = RGBColor(r: 0, g: 0, b: 100)
+
+    static let neutral = ColorCalibration()
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Premier format, gains seuls : ils deviennent le réglage du blanc.
+        let gains = try? RGBColor(from: decoder)
+        white = try c.decodeIfPresent(RGBColor.self, forKey: .white) ?? gains ?? Self.neutral.white
+        red = try c.decodeIfPresent(RGBColor.self, forKey: .red) ?? Self.neutral.red
+        green = try c.decodeIfPresent(RGBColor.self, forKey: .green) ?? Self.neutral.green
+        blue = try c.decodeIfPresent(RGBColor.self, forKey: .blue) ?? Self.neutral.blue
+    }
+
+    var json: JSONValue {
+        let channel = { (c: RGBColor) -> JSONValue in ["r": .number(c.r), "g": .number(c.g), "b": .number(c.b)] }
+        return ["white": channel(white), "red": channel(red), "green": channel(green), "blue": channel(blue)]
+    }
 }
 
 /// Relie les appareils enregistrés, le cœur JS (quoi envoyer) et le Bluetooth (comment l'envoyer).
@@ -112,7 +147,7 @@ final class DeviceController {
     }
 
     /// Repeint aussitôt une couleur ou un blanc fixe, pour juger à l'œil à côté des autres lampes.
-    func setCalibration(_ id: UUID, _ gains: RGBColor?) {
+    func setCalibration(_ id: UUID, _ gains: ColorCalibration?) {
         guard let index = devices.firstIndex(where: { $0.id == id }), devices[index].calibration != gains else { return }
         devices[index].calibration = gains
         scheduleSave()
@@ -166,11 +201,10 @@ final class DeviceController {
         }
     }
 
-    /// L'accord voyage dans l'état, refourni à chaque commande : le pilote applique toujours le réglage du moment.
+    /// L'étalonnage voyage dans l'état, refourni à chaque commande : le pilote applique toujours le réglage du moment.
     private func calibrated(_ device: SavedDevice) -> JSONValue? {
         guard let state = device.state, device.calibration != nil || state["calibration"] != nil else { return device.state }
-        let gains: JSONValue = device.calibration.map { ["r": .number($0.r), "g": .number($0.g), "b": .number($0.b)] } ?? .null
-        return state.setting("calibration", gains)
+        return state.setting("calibration", device.calibration?.json ?? .null)
     }
 
     private func receive(_ bytes: [UInt8], from id: UUID) {

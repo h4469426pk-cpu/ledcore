@@ -79,7 +79,11 @@ var LEDCore = (() => {
     g: byte(rgb.g * brightness / 100),
     b: byte(rgb.b * brightness / 100)
   });
-  var calibrate = (rgb, { calibration: gains }) => gains ? { r: byte(rgb.r * gains.r / 100), g: byte(rgb.g * gains.g / 100), b: byte(rgb.b * gains.b / 100) } : rgb;
+  function calibrate(rgb, { calibration: c }) {
+    if (!c) return rgb;
+    const out = (k) => byte(c.white[k] * (rgb.r * c.red[k] + rgb.g * c.green[k] + rgb.b * c.blue[k]) / 1e4);
+    return { r: out("r"), g: out("g"), b: out("b") };
+  }
   var KELVIN_MIN = 1800;
   var KELVIN_MAX = 7e3;
   function kelvinToRgb(kelvin) {

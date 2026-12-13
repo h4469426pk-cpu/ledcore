@@ -19,17 +19,26 @@ struct HomeTests {
         devices.add(Discovery(id: strip, name: "LEDnetWF", rssi: -40, serviceUUIDs: []), driverID: "zengge-lednetwf")
     }
 
-    // MARK: Accord des couleurs
+    // MARK: Étalonnage des couleurs
 
-    @Test func accordDesCouleurs() async throws {
+    @Test func étalonnageDesCouleurs() async throws {
         #expect(await eventually { devices.device(bar)?.state != nil }, "connectée")
-        devices.setCalibration(bar, RGBColor(r: 50, g: 100, b: 0))
+        var calibration = ColorCalibration()
+        calibration.white = RGBColor(r: 50, g: 100, b: 0)
+        devices.setCalibration(bar, calibration)
         let writes = try devices.send(["type": "color", "r": 200, "g": 100, "b": 50], to: bar)
         #expect(writes.last?.bytes == [0x7e, 0x00, 0x05, 0x03, 100, 100, 0, 0x00, 0xef], "trame corrigée")
         #expect(LightState(devices.device(bar)?.state).rgb == RGBColor(r: 200, g: 100, b: 50), "couleur affichée intacte")
         devices.setCalibration(bar, nil)
         #expect(devices.device(bar)?.calibration == nil)
         #expect(try devices.send(["type": "color", "r": 200, "g": 100, "b": 50], to: bar).last?.bytes[4...6] == [200, 100, 50])
+    }
+
+    @Test func ancienÉtalonnageRelu() throws {
+        let old = try JSONDecoder().decode(ColorCalibration.self, from: Data(#"{"r":50,"g":100,"b":0}"#.utf8))
+        #expect(old.white == RGBColor(r: 50, g: 100, b: 0) && old.red == ColorCalibration.neutral.red)
+        let saved = try JSONEncoder().encode(old)
+        #expect(try JSONDecoder().decode(ColorCalibration.self, from: saved) == old)
     }
 
     // MARK: Grille

@@ -34,6 +34,11 @@ struct DeviceDetailView: View {
         .navigationTitle(status.name)
         .navigationSubtitle(status.detail)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if case .device(let id) = target {
+                NavigationLink { CalibrationView(model: model, id: id) } label: { Label("Étalonnage des couleurs", systemImage: "slider.horizontal.3") }
+            }
+        }
         .onAppear { model.lighting.setFocus(Set(model.home.members(target).map(\.id))) }
     }
 }

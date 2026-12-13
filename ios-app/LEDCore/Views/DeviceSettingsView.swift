@@ -36,7 +36,17 @@ struct DeviceSettingsView: View {
             Text("Change seulement dans LEDCore : le nom Bluetooth de l'appareil reste le même.")
         }
         Section("Icône") { IconPicker(selection: Binding { model.devices.icon(device) } set: { model.devices.setIcon(id, $0) }) }
-        CalibrationSection(model: model, device: device)
+        Section {
+            NavigationLink { CalibrationView(model: model, id: id) } label: {
+                LabeledContent {
+                    Text(device.calibration == nil ? "Non réglé" : "Réglé")
+                } label: {
+                    Label("Étalonnage des couleurs", systemImage: "slider.horizontal.3")
+                }
+            }
+        } footer: {
+            Text("Pour que cette lampe rende les mêmes couleurs que les autres, même avec un autre pilote.")
+        }
         Section {
             LabeledContent("État", value: link.label)
             LabeledContent("Signal") { SignalLabel(rssi: model.devices.signal(id)) }
@@ -72,41 +82,3 @@ struct DeviceSettingsView: View {
     }
 }
 
-/// Accord des couleurs d'une lampe avec les autres : dans sa fiche, et à la fin de l'appairage.
-struct CalibrationSection: View {
-    let model: AppModel
-    let device: SavedDevice
-
-    var body: some View {
-        let gains = device.calibration ?? Self.neutral
-        Section {
-            channel("Rouge", \.r, .red, gains)
-            channel("Vert", \.g, .green, gains)
-            channel("Bleu", \.b, .blue, gains)
-            Button("Réinitialiser", systemImage: "arrow.uturn.backward") { model.devices.setCalibration(device.id, nil) }
-                .disabled(device.calibration == nil)
-        } header: {
-            Text("Accord des couleurs")
-        } footer: {
-            Text("Pour que cette lampe rende les mêmes couleurs que les autres, même avec un autre pilote : mettez-les toutes dans le même blanc, puis baissez ici le canal en trop. Corrige les couleurs, les blancs mélangés et les effets de l'app, pas les effets intégrés à l'appareil ni ses LED blanches.")
-        }
-    }
-
-    private static let neutral = RGBColor(r: 100, g: 100, b: 100)
-
-    private func channel(_ title: String, _ key: WritableKeyPath<RGBColor, Double>, _ tint: Color, _ gains: RGBColor) -> some View {
-        let value = Binding { gains[keyPath: key] } set: { (value: Double) in
-            var next = gains
-            next[keyPath: key] = value.rounded()
-            model.devices.setCalibration(device.id, next == Self.neutral ? nil : next)
-        }
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text("\(Int(gains[keyPath: key])) %").monospacedDigit().foregroundStyle(.secondary)
-            }
-            Slider(value: value, in: 0...100) { Text(title) }.tint(tint)
-        }
-    }
-}

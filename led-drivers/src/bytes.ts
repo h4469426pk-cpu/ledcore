@@ -36,9 +36,15 @@ export const scale = (rgb: RGB, brightness: number): RGB => ({
   b: byte((rgb.b * brightness) / 100),
 });
 
-/** Accord des couleurs réglé dans l'app pour cette lampe : chaque canal ramené à son pourcentage, juste avant la trame. */
-export const calibrate = (rgb: RGB, { calibration: gains }: DeviceState): RGB =>
-  gains ? { r: byte((rgb.r * gains.r) / 100), g: byte((rgb.g * gains.g) / 100), b: byte((rgb.b * gains.b) / 100) } : rgb;
+/**
+ * Étalonnage des couleurs réglé dans l'app pour cette lampe, appliqué juste avant la trame. Chaque primaire donne
+ * ce que la lampe doit allumer pour elle (en %), puis le blanc dose chaque canal du résultat.
+ */
+export function calibrate(rgb: RGB, { calibration: c }: DeviceState): RGB {
+  if (!c) return rgb;
+  const out = (k: keyof RGB) => byte((c.white[k] * (rgb.r * c.red[k] + rgb.g * c.green[k] + rgb.b * c.blue[k])) / 10000);
+  return { r: out('r'), g: out('g'), b: out('b') };
+}
 
 export const KELVIN_MIN = 1800;
 export const KELVIN_MAX = 7000;

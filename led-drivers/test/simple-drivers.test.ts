@@ -142,12 +142,18 @@ test('fiches : identifiants uniques, UUID comme l’app les écrit', () => {
   }
 });
 
-test('l’accord des couleurs corrige la trame, pas la couleur retenue', () => {
-  const calibration = { r: 50, g: 100, b: 0 };
-  const result = run('led-lamp', color(200, 100, 50), { calibration });
-  assert.deepEqual(result.writes.map((w) => toHex(w.bytes)), ['7e ff 05 03 64 64 00 ff ef']);
-  assert.deepEqual(result.state.rgb, { r: 200, g: 100, b: 50 });
-  // Un blanc mélangé en RGB est corrigé lui aussi.
-  const [r, , b] = run('led-lamp', white(6500), { calibration }).writes[0]!.bytes.slice(4, 7);
+test('l’étalonnage corrige la trame, pas la couleur retenue', () => {
+  const neutral = { white: { r: 100, g: 100, b: 100 }, red: { r: 100, g: 0, b: 0 }, green: { r: 0, g: 100, b: 0 }, blue: { r: 0, g: 0, b: 100 } };
+  const frame = (command: Command, calibration: typeof neutral) => run('led-lamp', command, { calibration }).writes[0]!.bytes.slice(4, 7);
+  assert.deepEqual(frame(color(200, 100, 50), neutral), [200, 100, 50]);
+  // Le blanc dose chaque canal, couleurs et blancs mélangés compris.
+  const warm = { ...neutral, white: { r: 50, g: 100, b: 0 } };
+  assert.deepEqual(frame(color(200, 100, 50), warm), [100, 100, 0]);
+  const [r, , b] = frame(white(6500), warm);
   assert.ok(r! <= 128 && b === 0);
+  // Un vert qui tire vers le jaune : on retire du rouge au vert seulement.
+  const green = { ...neutral, green: { r: 0, g: 80, b: 10 } };
+  assert.deepEqual(frame(color(0, 200, 0), green), [0, 160, 20]);
+  assert.deepEqual(frame(color(200, 0, 0), green), [200, 0, 0]);
+  assert.deepEqual(run('led-lamp', color(200, 100, 50), { calibration: warm }).state.rgb, { r: 200, g: 100, b: 50 });
 });

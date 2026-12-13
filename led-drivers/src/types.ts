@@ -37,6 +37,14 @@ export interface Clock {
 }
 
 /** État sérialisable d'un appareil. L'app le conserve, il survit donc à un rechargement du cœur. */
+/** Pourcentages par canal : `white` dose chaque canal, `red`, `green` et `blue` disent ce qu'allume chaque primaire. */
+export interface Calibration {
+  white: RGB;
+  red: RGB;
+  green: RGB;
+  blue: RGB;
+}
+
 export interface DeviceState {
   seq: number;
   /** null = inconnu (pas encore lu ni commandé). */
@@ -47,8 +55,8 @@ export interface DeviceState {
   brightness: number;
   /** Couleur choisie, avant application de la luminosité. */
   rgb: RGB;
-  /** Accord des couleurs de cette lampe, 0 à 100 % par canal. Fourni par l'app à chaque commande ; absent = aucune correction. */
-  calibration?: RGB | null;
+  /** Étalonnage des couleurs de cette lampe. Fourni par l'app à chaque commande ; absent = aucune correction. */
+  calibration?: Calibration | null;
   look: Look;
   /** Apparences envoyées dont l'appareil n'a pas encore renvoyé l'écho, de la plus ancienne à la plus récente. */
   pendingEchoes?: string[];
